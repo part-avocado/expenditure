@@ -59,6 +59,84 @@ struct ReceiptReaderTests {
         ]), now: now)
         #expect(scan.items.map(\.name) == ["Tasting Menu x2", "Taxi voucher", "Wine Pairing"])
         #expect(scan.items.map(\.amount) == [650, 12, 300].map { Decimal($0) })
+        #expect(scan.charges.map(\.name) == ["Sales Tax", "Service"])
+    }
+
+    /// What text recognition reads off a Walmart receipt. Its logo often reads as text, its slogan sometimes, and neither at times.
+    @Test(arguments: [["Walmart", "Save money. Live better."], ["Save money. Live better."], []])
+    func walmartItemsLoseTheirCodesAndTaxFlags(top: [String]) {
+        let scan = ReceiptReader.parse(lines(top + [
+            "( 312 ) 555 - 0147", "MANAGER JOHN DOE", "1200 N STATE ST", "CHICAGO IL 60610", "ST# 05612 OP# 009012 TE# 12 TR# 04821",
+            "GV 2% MILK|007874235187 F|3.48 N",
+            "BANANAS|000000004011KF|1.37 N", "2.36 lb @ 1 lb /0.58",
+            "GV WATER 24PK|007874201510 F|2.94 N", "3 AT 1 FOR 0.98",
+            "TIDE PODS 42CT|003700087723|12.97 X",
+            "EQ FEXOFENADINE|068113172409|8.88 S",
+            "COUPON 23100|003700087723|1.00-X",
+            "SUBTOTAL|28.64", "TAX 1   10.250 %|1.23", "TOTAL|29.87", "VISA TEND|29.87", "CHANGE DUE|0.00",
+            "# ITEMS SOLD 6", "TC# 1234 5678 9012 3456 7890", "12/20/26   14:32:11",
+        ]), now: now)
+        // Without a logo or slogan, an address or the manager is no name for the charge.
+        #expect(scan.merchant == (top.isEmpty ? nil : "Walmart"))
+        #expect(scan.amount == Decimal(string: "29.87"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
+        #expect(scan.items.map(\.name) == ["GV 2% MILK", "BANANAS", "GV WATER 24PK", "TIDE PODS 42CT", "EQ FEXOFENADINE"])
+        #expect(scan.items.map(\.amount) == ["3.48", "1.37", "2.94", "12.97", "8.88"].map { Decimal(string: $0)! })
+        // The coupon and the tax are charges, and with the items they add up to the total.
+        #expect(scan.charges.map(\.name) == ["Coupon", "Tax"])
+        #expect(scan.charges.map(\.amount) == ["-1.00", "1.23"].map { Decimal(string: $0)! })
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
+    }
+
+    /// Target prints its flag before the price, and its bullseye logo doesn't read as text; its slogan at the bottom names it.
+    @Test func targetIsNamedByItsSloganAndItsFlagsLeaveTheNames() {
+        let scan = ReceiptReader.parse(lines([
+            "CHICAGO STATE ST", "1 S State St", "Chicago, IL 60603", "312-279-3005", "12/21/2026 05:47 PM",
+            "GROCERY", "212040115 GG GRADE A LRG EGGS|NF|$3.19", "288030115 GG BAGELS|NF|$2.49",
+            "HEALTH AND BEAUTY", "071060317 UP&UP IBUPROFEN|T|$5.99",
+            "SUBTOTAL|$11.67", "T = IL TAX 10.2500 on $5.99|$0.61", "TOTAL|$12.28", "VISA CHARGE|$12.28",
+            "Expect More. Pay Less.",
+        ]), now: now)
+        #expect(scan.merchant == "Target")
+        #expect(scan.amount == Decimal(string: "12.28"))
+        #expect(scan.items.map(\.name) == ["GG GRADE A LRG EGGS", "GG BAGELS", "UP&UP IBUPROFEN"])
+        #expect(scan.items.map(\.amount) == ["3.19", "2.49", "5.99"].map { Decimal(string: $0)! })
+        #expect(scan.charges.map(\.name) == ["Tax"])
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
+    }
+
+    /// Tax, tip, fees, and discounts are charges, counted once, and with the items they add up to the total.
+    @Test(arguments: [
+        (["Groceries|10.00", "Subtotal|10.00", "State Tax|0.60", "City Tax|0.40", "Total Tax|1.00", "Total|11.00"], ["Total Tax"]),
+        (["Meal|10.00", "Subtotal|10.00", "Sales tax included|0.91", "Total|10.00"], []),
+        (["Milk|3.00", "Subtotal|3.00", "Bottle Deposit|0.10", "You saved|1.50", "Total|3.10"], ["Bottle Deposit"]),
+        (["Meal|10.00", "Subtotal|10.00", "Tax", "0.80", "Tip", "2.00", "Total|12.80"], ["Tax", "Tip"]),
+        (["Order # 113-4829105-7730216", "1 of: Shipping Tape|$5.99", "Sold by: Example Seller LLC", "Item(s) Subtotal:|$5.99", "Estimated tax:|$0.48", "Grand Total:|$6.47"], ["Estimated tax"]),
+    ])
+    func chargesAreCountedOnceAndAddUpToTheTotal(rows: [String], charges: [String]) {
+        let scan = ReceiptReader.parse(lines(["Corner Market"] + rows), now: now)
+        #expect(scan.charges.map(\.name) == charges)
+        #expect(scan.items.count == 1)
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
+    }
+
+    /// The merchant is the name a bank shows for the charge, not a store number, legal name, address, or greeting.
+    @Test(arguments: [
+        (["WAL-MART SUPERCENTER #5612", "1200 N STATE ST"], "Walmart"),
+        (["STARBUCKS STORE #12345", "100 N Michigan Ave"], "Starbucks"),
+        (["CVS/pharmacy", "Store 8851"], "CVS"),
+        (["NEIGHBORHOOD MARKET", "123 Target Way"], "Neighborhood Market"),
+        (["Corner Grocery", "CHIPOTLE TORTILLA", "CHIPS|3.99"], "Corner Grocery"),
+        (["JOE'S PIZZA #3", "1600 N Wells St"], "Joe's Pizza"),
+        (["Blue Bottle Coffee, Inc.", "300 Webster St"], "Blue Bottle Coffee"),
+        (["Tel 312-555-0147", "WELCOME TO LOU MALNATI'S!", "Server: Dana"], "Lou Malnati's"),
+        (["2121 N CLYBOURN AVE", "Chicago, IL 60614", "Thank you for dining at Girl & the Goat"], "Girl & the Goat"),
+        (["From: Walmart.com <help@walmart.com>", "Subject: Thanks for your order", "Date: December 18, 2026 at 10:02 AM", "To: alex.rivera@icloud.com"], "Walmart"),
+        (["From: service@paypal.com", "Subject: Receipt for your payment to Netflix.com", "Date: December 18, 2026", "To: alex.rivera@icloud.com"], "Netflix"),
+    ])
+    func merchantIsTheNameOnTheBankStatement(top: [String], merchant: String) {
+        let scan = ReceiptReader.parse(lines(top + ["Item|9.00", "Total|9.00"]), now: now)
+        #expect(scan.merchant == merchant)
     }
 
     @Test func aTaxNoteWithoutAnAmountDoesNotEndTheItems() {
@@ -106,7 +184,9 @@ struct ReceiptReaderTests {
         ]), now: now)
         #expect(scan.items.map(\.name) == ["SD Card Reader, 0.50 m Cable, Space Gray", "Wireless Mouse x2"])
         #expect(scan.items.map(\.amount) == ["54.99", "43.48"].map { Decimal(string: $0)! })
+        #expect(scan.charges.map(\.name) == ["Estimated tax"])
         #expect(scan.amount == Decimal(string: "106.35"))
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
     }
 
     @Test func amazonItemsWithThePriceBelowTheSeller() {
@@ -144,7 +224,8 @@ struct ReceiptReaderTests {
         #expect(try receipts.first?.original == Data(contentsOf: url))
         #expect(receipts.first?.merchant == "Corner Shop")
         #expect(receipts.first?.amount == Decimal(string: "46.50"))
-        #expect(receipts.first?.items.map(\.name) == ["Paper", "Shipping"])
+        #expect(receipts.first?.items.map(\.name) == ["Paper"])
+        #expect(receipts.first?.charges.map(\.name) == ["Shipping"])
     }
 
     @MainActor @Test func aPhotoKeepsItsFullSizeOriginalBesideTheSmallerCopy() async throws {
@@ -166,10 +247,34 @@ struct ReceiptReaderTests {
         #expect(receipt.pages.compactMap(UIImage.init(data:)).map(\.size) == [CGSize(width: 1000, height: 2000)])
     }
 
+    /// A photo of an old receipt whose date doesn't read is dated when it was taken, not when it was imported.
+    @MainActor @Test func aPhotoWithoutAReadableDateIsDatedWhenItWasTaken() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try photo(.jpeg, location: nil).write(to: url)
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+        let receipt = try #require(await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext).first)
+
+        #expect(receipt.date == Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8, minute: 42)))
+    }
+
+    /// Vision's document detector finds a photo's paper on its first run, then the dark table beside it on later runs.
+    @MainActor @Test func everyPhotoInABatchIsCroppedToItsPaper() async throws {
+        let photo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("ExpenditureUITests/SampleReceipts/1-coffee-photo.jpg")
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+        let receipts = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [photo, photo, photo]), into: container.mainContext)
+
+        #expect(receipts.map(\.merchant) == Array(repeating: "Blue Bottle Coffee", count: 3))
+        #expect(receipts.map(\.amount) == Array(repeating: Decimal(string: "13.20")!, count: 3))
+    }
+
     @MainActor @Test func eachInvoicePDFHasItsOwnNamePayerAndReceipts() throws {
         let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 200)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 100, height: 200)) }
-        let taxi = Receipt(merchant: "Yellow Cab", amount: 52, pages: [photo, photo], items: [LineItem(name: "Tolls", amount: 7)])
+        let taxi = Receipt(merchant: "Yellow Cab", amount: 52, pages: [photo, photo], items: [LineItem(name: "Tolls", amount: 7)], charges: [LineItem(name: "Tip", amount: 8)])
         let dinner = Receipt(merchant: "French Laundry", amount: 900)
         let trip = Invoice(number: "INV-0001", billTo: "Globex", receipts: [taxi])
         let client = Invoice(number: "INV-0002", billTo: "Acme", receipts: [dinner])
@@ -182,7 +287,9 @@ struct ReceiptReaderTests {
         let pdf = try #require(PDFDocument(url: url))
         let text = try #require(pdf.string)
         #expect(url.lastPathComponent == "NYC 12-14 INV-0001.pdf")
-        #expect(["NYC 12/14", "Globex", "Yellow Cab", "$52.00", "Tolls", "$7.00", "Total due"].allSatisfy(text.contains))
+        #expect(["NYC 12/14", "Globex", "Yellow Cab", "$52.00", "Tolls", "$7.00", "$8.00", "Total due"].allSatisfy(text.contains))
+        // Charges follow the items.
+        #expect(try #require(text.range(of: "Tolls")).upperBound <= #require(text.range(of: "Tip")).lowerBound)
         // The receipt's images are left out.
         #expect(pdf.pageCount == 1)
         #expect(!text.contains("attached"))
@@ -352,8 +459,9 @@ struct ReceiptReaderTests {
         #expect(scan.merchant == "Uber")
         #expect(scan.amount == Decimal(string: "23.47"))
         #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 22))
-        #expect(scan.items.map(\.name) == ["Trip fare", "Booking Fee", "Tip"])
-        #expect(scan.items.map(\.amount) == ["18.20", "3.27", "2.00"].map { Decimal(string: $0)! })
+        #expect(scan.items.map(\.name) == ["Trip fare"])
+        #expect(scan.charges.map(\.name) == ["Booking Fee", "Tip"])
+        #expect((scan.items + scan.charges).map(\.amount) == ["18.20", "3.27", "2.00"].map { Decimal(string: $0)! })
     }
 
     /// Apple sends a subscription's receipt days after billing; the "DATE" column, not the sent date, is the purchase.
@@ -367,6 +475,7 @@ struct ReceiptReaderTests {
         #expect(scan.amount == Decimal(string: "3.24"))
         #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
         #expect(scan.items.map(\.name) == ["iCloud+ with 200 GB (Monthly)"])
+        #expect(scan.charges.map(\.amount) == [Decimal(string: "0.25")!])
     }
 
     /// A forwarded receipt names the original sender and date, not the person who forwarded it;
@@ -385,6 +494,8 @@ struct ReceiptReaderTests {
         #expect(scan.amount == Decimal(string: "13.20"))
         #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
         #expect(scan.items.map(\.name) == ["Latte (12 oz)", "Croissant"])
+        #expect(scan.charges.map(\.name) == ["Tax", "Tip"])
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
     }
 
     /// Outlook prints "Sent:" for the date; the sent date is the purchase, not the flight's "Date:" in the body.

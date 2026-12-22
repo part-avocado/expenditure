@@ -1,6 +1,6 @@
 import UIKit
 
-/// Renders a reimbursement invoice: who it is from and to, each receipt with its items, and the total. Receipt images stay in the app.
+/// Renders a reimbursement invoice: who it is from and to, each receipt with its items and charges, and the total. Receipt images stay in the app.
 enum InvoicePDF {
     struct Sender { var name: String; var email: String }
 
@@ -92,7 +92,8 @@ enum InvoicePDF {
             let itemX = merchantX + 12, itemPriceW: CGFloat = 70
             for receipt in receipts {
                 // Keep a receipt and its items on one page. Only a receipt longer than a page splits.
-                let items = receipt.items.filter { !$0.name.isEmpty }
+                // Tax, tip, fees, and discounts follow the items, as on the receipt.
+                let items = (receipt.items + receipt.charges).filter { !$0.name.isEmpty }
                 breakPageIfFull(needing: 24 + CGFloat(items.count) * 14)
                 let description = receipt.note.isEmpty ? receipt.displayMerchant : "\(receipt.displayMerchant) · \(receipt.note)"
                 let height = max(

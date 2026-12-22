@@ -1,3 +1,4 @@
+import ImageIO
 import PDFKit
 import SwiftData
 import UIKit
@@ -10,9 +11,11 @@ nonisolated struct IncomingReceipt: Sendable {
 
 enum ReceiptImporter {
     /// Cleans up, reads, and saves each receipt, onto `invoice` when there is one, and keeps its original. Returns the new receipts in order.
-    static func importReceipts(_ receipts: [IncomingReceipt], into context: ModelContext, onto invoice: Invoice? = nil) async -> [Receipt] {
+    /// `reading` is told which receipt, counting from 1, is being read.
+    static func importReceipts(_ receipts: [IncomingReceipt], into context: ModelContext, onto invoice: Invoice? = nil, reading: (Int) -> Void = { _ in }) async -> [Receipt] {
         var saved: [Receipt] = []
-        for incoming in receipts {
+        for (index, incoming) in receipts.enumerated() {
+            reading(index + 1)
             let (images, original) = await Task.detached(priority: .userInitiated) {
                 var original = incoming.original
                 if original == nil, case .scan(let image) = incoming.pages.first { original = image.jpegData(compressionQuality: 0.95) }
@@ -22,10 +25,12 @@ enum ReceiptImporter {
             let receipt = Receipt(
                 merchant: scan.merchant ?? "",
                 amount: scan.amount ?? 0,
-                date: scan.date ?? .now,
+                // A photo of an old receipt whose date didn't read was most likely taken the day of the purchase.
+                date: scan.date ?? original.flatMap(takenAt) ?? .now,
                 pages: images.compactMap { $0.downscaled(maxSide: 2000).jpegData(compressionQuality: 0.7) },
                 original: original,
-                items: scan.items
+                items: scan.items,
+                charges: scan.charges
             )
             context.insert(receipt)
             // The invoice may have been deleted or paid while the receipt was being read.
@@ -34,6 +39,20 @@ enum ReceiptImporter {
         }
         try? context.save()
         return saved
+    }
+
+    /// When a photo was taken, from its EXIF. Nil for PDFs and for images without that date.
+    private static func takenAt(_ data: Data) -> Date? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        // Without the camera's time zone offset, such as "-06:00", the time is local.
+        let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String ?? ""
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = offset.isEmpty ? "yyyy:MM:dd HH:mm:ss" : "yyyy:MM:dd HH:mm:ssxxx"
+        return formatter.date(from: taken + offset)
     }
 
     /// Loads images or PDFs picked from Files. Each file is one receipt; a PDF keeps all its pages.

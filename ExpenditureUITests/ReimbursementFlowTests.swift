@@ -39,7 +39,7 @@ final class ReimbursementFlowTests: XCTestCase {
 
         // A new item's price starts as a placeholder, so typing replaces it.
         app.buttons["Add Item"].tap()
-        let prices = app.textFields.matching(NSPredicate(format: "placeholderValue == '0.00' AND identifier != 'amountField'"))
+        let prices = app.textFields.matching(identifier: "itemPrice")
         let newPrice = prices.element(boundBy: prices.count - 1)
         newPrice.tap()
         newPrice.typeText("4.05")

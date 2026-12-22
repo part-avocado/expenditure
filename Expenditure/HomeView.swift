@@ -18,7 +18,8 @@ struct HomeView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     /// The invoice new receipts go onto, when they are added from an invoice.
     @State private var addingTo: Invoice?
-    @State private var reading = false
+    /// What the overlay says while receipts are read, such as "Reading receipt 2 of 5…".
+    @State private var reading: String?
     @State private var importingShared = false
     /// What to tell you when a shared file didn't become a receipt.
     @State private var sharedProblem: String?
@@ -80,7 +81,7 @@ struct HomeView: View {
             .safeAreaInset(edge: .bottom) { actions }
         }
         .overlay {
-            if reading { ProgressView("Reading receipt…").padding().glassEffect(in: .rect(cornerRadius: 16)) }
+            if let reading { ProgressView(reading).padding().glassEffect(in: .rect(cornerRadius: 16)) }
         }
         .fullScreenCover(isPresented: $scanning) {
             DocumentScanner { images in Task { [invoice = addingTo] in await save(images.map { IncomingReceipt(pages: [.scan($0)]) }, to: invoice) } }
@@ -154,11 +155,15 @@ struct HomeView: View {
     /// Saves each receipt onto `invoice` when there is one.
     private func save(_ incoming: [IncomingReceipt], to invoice: Invoice? = nil) async {
         guard !incoming.isEmpty else { return }
-        reading = true
-        let receipts = await ReceiptImporter.importReceipts(incoming, into: context, onto: invoice)
-        reading = false
+        let receipts = await ReceiptImporter.importReceipts(incoming, into: context, onto: invoice) { reading = readingLabel($0, of: incoming.count) }
+        reading = nil
         // One receipt: open it so you can check what was read. Several: they land in the list.
         if receipts.count == 1, let receipt = receipts.first { path.append(receipt) }
+    }
+
+    /// "Reading receipt…" for one, and which one for several, since reading each takes a moment.
+    private func readingLabel(_ number: Int, of count: Int) -> String {
+        count > 1 ? "Reading receipt \(number) of \(count)…" : "Reading receipt…"
     }
 
     /// Saves receipts shared from other apps, one file at a time. Each file leaves the inbox right after its receipt
@@ -175,7 +180,7 @@ struct HomeView: View {
                 guard ReceiptInbox.remove(file) else { break }
                 continue
             }
-            reading = true
+            reading = "Reading receipt…"
             let receipts = await ReceiptImporter.importReceipts([incoming], into: context)
             // Unsaved changes mean the save failed. The file stays for the next time the app opens.
             if context.hasChanges {
@@ -187,7 +192,7 @@ struct HomeView: View {
             guard ReceiptInbox.remove(file) else { break }
         }
         guard !saved.isEmpty || sharedProblem != nil else { return }
-        reading = false
+        reading = nil
         if saved.count == 1, let receipt = saved.first { path.append(receipt) }
     }
 
@@ -198,9 +203,8 @@ struct HomeView: View {
               unclaimed.isEmpty, invoices.isEmpty,
               let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
         let urls = names.sorted().map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
-        reading = true
-        _ = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: urls), into: context)
-        reading = false
+        _ = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: urls), into: context) { reading = readingLabel($0, of: urls.count) }
+        reading = nil
     }
     #endif
 }

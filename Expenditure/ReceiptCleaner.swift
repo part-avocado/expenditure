@@ -74,9 +74,15 @@ nonisolated enum ReceiptCleaner {
         try? VNImageRequestHandler(ciImage: image).perform([document, rectangle])
         let found = (document.results ?? []).filter { $0.confidence > 0.5 } + (rectangle.results ?? [])
         // Ignore small finds, such as a logo, and finds that are the whole frame, which crop nothing.
+        // Paper is brighter than the photo as a whole. The document detector can return the dark table beside a receipt,
+        // and does so for the same photo on its second and later runs.
+        func brightness(_ rect: CGRect) -> CGFloat { averageColor(of: image, in: rect).reduce(0, +) / 3 }
+        let overall = brightness(image.extent)
         return found.first { paper in
             let area = abs((paper.topRight.x - paper.bottomLeft.x) * (paper.topRight.y - paper.bottomLeft.y))
-            return area > 0.08 && area < 0.97
+            let box = VNImageRectForNormalizedRect(paper.boundingBox, Int(image.extent.width), Int(image.extent.height))
+                .offsetBy(dx: image.extent.minX, dy: image.extent.minY)
+            return area > 0.08 && area < 0.97 && brightness(box.insetBy(dx: box.width * 0.2, dy: box.height * 0.2)) > overall
         }
     }
 

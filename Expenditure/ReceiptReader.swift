@@ -8,6 +8,8 @@ nonisolated struct ReceiptScan: Equatable, Sendable {
     var amount: Decimal?
     var date: Date?
     var items: [LineItem] = []
+    /// Tax, tip, fees, and discounts, which with the items add up to the amount.
+    var charges: [LineItem] = []
 }
 
 /// A line of text and where it sits on the receipt, in Vision's normalized coordinates (origin bottom-left).
@@ -44,12 +46,13 @@ nonisolated enum ReceiptReader {
         // An email's header names the sender and when it was sent; the receipt is the body below it.
         let email = email(in: rows)
         let body = email?.body ?? rows
-        let sender = isAmazon(rows) ? "Amazon" : email.flatMap { merchant(fromSender: $0.sender, subject: $0.subject) }
+        let sender = isAmazon(rows) ? "Amazon" : email.flatMap { merchant(fromSender: $0.sender, subject: $0.subject) }.flatMap(merchantName)
         let sent = email?.sent.flatMap { date(in: [$0], now: now) }
         // The sent date stands for the purchase unless the body names an earlier day, as Apple's monthly receipts do.
         let purchased = email == nil ? nil : purchaseDate(in: body, now: now)
         let date = if let purchased, let sent, Calendar.current.startOfDay(for: purchased) < Calendar.current.startOfDay(for: sent) { purchased } else { sent ?? purchased ?? date(in: body, now: now) }
-        return ReceiptScan(merchant: sender ?? merchant(in: body), amount: total(in: body, email: email != nil), date: date, items: items(in: body, email: email != nil))
+        let (items, charges) = items(in: body, email: email != nil)
+        return ReceiptScan(merchant: sender ?? merchant(in: body), amount: total(in: body, email: email != nil), date: date, items: items, charges: charges)
     }
 
     /// Joins pieces of text that sit on the same line, top to bottom, left to right.
@@ -87,7 +90,7 @@ nonisolated enum ReceiptReader {
 
     /// Ranked from most to least specific. The full amount charged wins over subtotals.
     private static let totalKeywords = ["grand total", "amount charged", "total charged", "amount due", "balance due", "total due", "amount paid", "total paid", "total"]
-    private static let notTotal = ["subtotal", "sub total", "sub-total", "total tax", "tax total", "total savings", "you saved", "total items", "items total", "total qty"]
+    private static let notTotal = ["subtotal", "sub total", "sub-total", "total tax", "tax total", "total savings", "you saved", "total items", "items total", "total qty", "items sold", "number of items"]
     private static let notCharged = ["change", "cash tendered", "tendered", "cash"]
 
     private static func isTotal(_ row: String) -> Bool {
@@ -107,10 +110,15 @@ nonisolated enum ReceiptReader {
         return nil
     }
 
+    /// The row labeled with the full amount charged. A receipt may show a total before and after tip; the larger one is what was charged.
+    private static func charged(in rows: [String], email: Bool) -> (label: Int, amount: Decimal)? {
+        rows.indices.filter { isTotal(rows[$0]) }
+            .compactMap { i in amount(forTotalAt: i, in: rows, email: email).map { (label: i, amount: $0.amount) } }
+            .max { $0.amount < $1.amount }
+    }
+
     static func total(in rows: [String], email: Bool = false) -> Decimal? {
-        let candidates = rows.indices.filter { isTotal(rows[$0]) }.compactMap { amount(forTotalAt: $0, in: rows, email: email)?.amount }
-        // A receipt may show a total before and after tip; the larger one is what was charged.
-        if let best = candidates.max() { return best }
+        if let charged = charged(in: rows, email: email) { return charged.amount }
         return rows
             .filter { row in !notCharged.contains(where: row.lowercased().contains) }
             .flatMap(amounts(in:))
@@ -123,14 +131,21 @@ nonisolated enum ReceiptReader {
     private static let itemsEnd = try! NSRegularExpression(pattern: #"\b(sub[ -]?total|tax|total|amount (due|paid|charged)|balance due)\b"#, options: .caseInsensitive)
     private static let notItem = ["visa", "amex", "mastercard", "discover", "debit", "credit", "card", "cash", "change", "tendered", "balance"]
 
-    /// Each row above the totals that has a name and a price, such as "Latte 5.75".
+    /// Tax, tip, fees, and discounts. Rows that name them are charges wherever they are printed, but "Room Service" is an item.
+    private static let chargeWord = #"(?<![-\w])(tax(es)?|vat|gst|hst|tips?|gratuity|fees?|surcharge|delivery|shipping|handling|discounts?|coupons?|promo(tion)?s?)\b|^\W*service\b"#
+    private static let discountWord = #"\b(discounts?|coupons?|promo(tion)?s?)\b"#
+
+    private static func isSummary(_ row: String) -> Bool { itemsEnd.firstMatch(in: row, range: NSRange(location: 0, length: (row as NSString).length)) != nil }
+
+    /// Each row above the totals that has a name and a price, such as "Latte 5.75", and the charges, such as "Tip 2.00",
+    /// among the items or between them and the amount charged.
     /// Emails that put the total first list the items below it instead, such as "Trip Fare $6.90".
-    static func items(in rows: [String], email: Bool = false) -> [LineItem] {
+    static func items(in rows: [String], email: Bool = false) -> (items: [LineItem], charges: [LineItem]) {
         if isAmazon(rows) {
             let items = amazonItems(in: rows)
-            if !items.isEmpty { return items }
+            // Its order summary, such as "Estimated tax: $7.88", without the item rows: "1 of: Shipping Tape $5.99".
+            if !items.isEmpty { return (items, lines(in: rows.filter { !matches(#"^\W*\d+ of:?\s"#, $0) }[...]).charges) }
         }
-        func isSummary(_ row: String) -> Bool { itemsEnd.firstMatch(in: row, range: NSRange(location: 0, length: (row as NSString).length)) != nil }
         // A note such as "Tax included in prices" has no amount of its own, so the items go on past it.
         let first = rows.indices.first { i in
             isSummary(rows[i]) && (isTotal(rows[i]) || !amounts(in: rows[i]).isEmpty || (i + 1 < rows.count && !amounts(in: rows[i + 1]).isEmpty && item(rows[i + 1]) == nil))
@@ -138,21 +153,88 @@ nonisolated enum ReceiptReader {
         var end = first
         // A total printed above its label is not an item.
         if end < rows.count, isTotal(rows[end]), let label = amount(forTotalAt: end, in: rows, email: email), label.row < end { end = label.row }
-        let above = rows[..<end].filter { !isSummary($0) }.compactMap(item)
-        guard above.isEmpty, email, first < rows.count else { return above }
-        // Below the total, skip the subtotal, tax, and total rows; the items cannot add up to more than the total.
-        let below = rows[(first + 1)...].filter { !isSummary($0) }.compactMap(item)
-        let sum = below.reduce(Decimal(0)) { $0 + $1.amount }
-        return total(in: rows, email: true).map { sum <= $0 } ?? true ? below : []
+        let above = lines(in: rows[..<end])
+        let charged = charged(in: rows, email: email)?.label ?? rows.count
+        let summary = first < charged ? lines(in: rows[first..<charged], summary: true).charges : []
+        guard above.items.isEmpty && above.charges.isEmpty, email, first < rows.count else { return (above.items, above.charges + summary) }
+        // Below the total, skip the subtotal and total rows; the items and charges cannot add up to more than the total.
+        let below = lines(in: rows[(first + 1)...])
+        let sum = (below.items + below.charges).reduce(Decimal(0)) { $0 + $1.amount }
+        return total(in: rows, email: true).map { sum <= $0 } ?? true ? below : ([], [])
     }
 
+    /// The items and charges on `rows`, in order. Subtotals, totals, and other summary rows are neither.
+    /// Between the subtotal and the amount charged, every priced row is a charge, such as a "Bottle Deposit".
+    private static func lines(in rows: ArraySlice<String>, summary: Bool = false) -> (items: [LineItem], charges: [LineItem]) {
+        // A charge whose amount reads as the row below it: "Tip" over "2.00".
+        var joined: [String] = []
+        for row in rows {
+            if let last = joined.last, amounts(in: last).isEmpty, matches(chargeWord, last), !amounts(in: row).isEmpty, !row.contains(where: \.isLetter) {
+                joined[joined.count - 1] = "\(last) \(row)"
+            } else {
+                joined.append(row)
+            }
+        }
+        var items: [LineItem] = [], charges: [(row: String, line: LineItem)] = []
+        for row in joined where !isTotal(row) && !matches(#"\bsub[ -]?total\b"#, row) {
+            guard var line = item(row) else { continue }
+            let named = line.amount < 0 || matches(chargeWord, row)
+            if named || (summary && !matches(#"\b(saved|savings)\b"#, row)) {
+                // "Sales tax included 0.91" tells what the prices already hold.
+                if matches(#"\bincl(\.|uded|udes|uding|usive)?\b"#, row) { continue }
+                // "TAX 1 10.250 %" or "T = IL TAX 10.2500 on $5.99" is named for its kind: "Tax".
+                if line.name.contains(where: { $0.isNumber || $0 == "=" }), let word = row.range(of: chargeWord, options: [.regularExpression, .caseInsensitive]) {
+                    line.name = row[word].trimmingCharacters(in: .whitespaces).capitalized
+                }
+                // A discount printed without a minus still lowers the total.
+                if line.amount > 0, matches(discountWord, row) { line.amount = -line.amount }
+                charges.append((row, line))
+            } else if !isSummary(row) {
+                items.append(line)
+            }
+        }
+        // A "Total Tax" row adds up the tax rows beside it, so it stands for them.
+        let taxTotal = #"\b(total tax|tax total)\b"#
+        if charges.contains(where: { matches(taxTotal, $0.row) }) {
+            charges.removeAll { matches(#"\btax(es)?\b"#, $0.row) && !matches(taxTotal, $0.row) }
+        }
+        return (items, charges.map(\.line))
+    }
+
+    /// Codes stores print beside a price for sales tax, food stamps, or FSA and HSA eligibility,
+    /// such as Walmart's "F 3.48 N" or Target's "NF $3.19".
+    private static let flagCode = #"(?:[ABEFHKNORSTXY]|KF|NF|NT|TX|FS|FSA|HSA)"#
+    /// A UPC or store item number, which can carry a flag without a space: "007874235187" or "000000004011KF".
+    private static let productCode = #"\b\d{6,}[A-Z]{0,2}\b"#
+    /// The words of a weight or deal printed under an item, such as "2.36 lb @ 1 lb /0.58" or "3 AT 1 FOR 0.98".
+    private static let unitWords = #"(?i)\b(lbs?|kgs?|oz|ea|each|at|for|qty)\b"#
+
     private static func item(_ row: String) -> LineItem? {
-        guard let price = amounts(in: row).last, !notItem.contains(where: row.lowercased().contains) else { return nil }
+        let ns = row as NSString
+        guard let match = amountPattern.matches(in: row, range: NSRange(location: 0, length: ns.length)).last,
+              let price = amounts(in: ns.substring(with: match.range)).first,
+              !notItem.contains(where: row.lowercased().contains) else { return nil }
+        var before = ns.substring(to: match.range.location)
+        var after = ns.substring(from: NSMaxRange(match.range))
+        // A discount prints a minus beside its price: "-2.00", "$-2.00", or Walmart's "1.00-X".
+        let discount = after.hasPrefix("-") || before.range(of: #"(?:^|\s)(?:-[$€£¥]?|[$€£¥]-)$"#, options: .regularExpression) != nil
+        // Flags after the price are never part of the name.
+        after = after.replacingOccurrences(of: #"^-?(?:\s*(?:\#(flagCode)\b|\*+))*"#, with: "", options: .regularExpression)
+        // Stores that print a product code, as Walmart, Target, and Costco do, print a flag before the price, and Costco one before the code.
+        let coded = before.range(of: productCode, options: .regularExpression) != nil
+        before = before
+            .replacingOccurrences(of: #"^\s*[A-Z]\s+(?=\d{6,})"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: productCode, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "$€£¥-").union(.whitespaces))
+        if coded { before = before.replacingOccurrences(of: #"\s+\#(flagCode)$"#, with: "", options: .regularExpression) }
+        let text = "\(before) \(after)"
         let name = amountPattern
-            .stringByReplacingMatches(in: row, range: NSRange(location: 0, length: (row as NSString).length), withTemplate: "")
+            .stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
+            .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "$€£¥:-*@").union(.whitespaces))
-        guard name.filter(\.isLetter).count >= 2 else { return nil }
-        return LineItem(name: fixingCase(name), amount: price)
+        // A weight or deal row under an item has no name of its own.
+        guard name.replacingOccurrences(of: unitWords, with: "", options: .regularExpression).filter(\.isLetter).count >= 2 else { return nil }
+        return LineItem(name: fixingCase(name), amount: discount ? -price : price)
     }
 
     private static let amazonPrice = #"[$€£¥]\s?\d[\d.,]*[.,]\d{2}\b|\b\d[\d.,]*[.,]\d{2}\s?€"#
@@ -323,7 +405,7 @@ nonisolated enum ReceiptReader {
 
     // MARK: Merchant
 
-    private static let notMerchant = ["receipt", "welcome", "thank", "invoice", "order", "www", "http", "tel", "phone", "store #", "date"]
+    private static let notMerchant = ["receipt", "welcome", "thank", "invoice", "order", "www", "http", "tel", "phone", "date"]
 
     /// Amazon's order pages often show its name only beside the order number, or not at all,
     /// so its order number format, such as "113-4829105-7730216" or "D01-…" for digital orders, identifies it.
@@ -333,16 +415,82 @@ nonisolated enum ReceiptReader {
         rows.contains { amazonOrder.firstMatch(in: $0, range: NSRange(location: 0, length: ($0 as NSString).length)) != nil }
     }
 
+    /// Rows at the top that describe the store rather than name it: its street, city, staff, or register.
+    private static let storeDetails = #"(?i)^\W*\d+\s.*\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|hwy|highway|pkwy|parkway|ct|court|pl|place|plaza|ste|suite)\b|\b[a-z]{2},?\s+\d{5}(-\d{4})?\b|^\W*(manager|mgr|cashier|server|host|register|terminal|guest)\b|\b(st|op|te|tr|tc)\s?#"#
+    /// "Welcome to Lou Malnati's" or "Thank you for shopping at Kroger".
+    private static let welcome = #"(?i)^\W*(?:welcome to|thanks? (?:you )?for (?:shopping|visiting|dining|eating|choosing)(?: at| with)?)\s+(.+?)[\s!.]*$"#
+
+    /// Chains by the ways their receipts and emails write their name, and the name a bank shows for the charge.
+    private static let chains: [(pattern: String, name: String)] = [
+        (#"\bwal[ -]?mart\b|\bwm supercenter\b"#, "Walmart"), (#"\bsam'?s club\b"#, "Sam's Club"), (#"\btarget\b"#, "Target"),
+        (#"\bcostco\b"#, "Costco"), (#"\bkroger\b"#, "Kroger"), (#"\bwalgreens?\b"#, "Walgreens"), (#"\bcvs\b"#, "CVS"),
+        (#"\bhome depot\b"#, "The Home Depot"), (#"\blowe'?s\b"#, "Lowe's"), (#"\bbest ?buy\b"#, "Best Buy"),
+        (#"\bwhole ?foods\b"#, "Whole Foods"), (#"\btrader joe'?s\b"#, "Trader Joe's"), (#"\baldi\b"#, "Aldi"),
+        (#"\bsafeway\b"#, "Safeway"), (#"\bpublix\b"#, "Publix"), (#"\bh-e-b\b"#, "H-E-B"), (#"\bmeijer\b"#, "Meijer"),
+        (#"\bwegmans\b"#, "Wegmans"), (#"\bjewel[ -]?osco\b"#, "Jewel-Osco"), (#"\bdollar general\b"#, "Dollar General"),
+        (#"\bdollar tree\b"#, "Dollar Tree"), (#"\bstarbucks\b"#, "Starbucks"), (#"\bmc ?donald'?s\b"#, "McDonald's"),
+        (#"\bchick-?fil-?a\b"#, "Chick-fil-A"), (#"\bchipotle\b"#, "Chipotle"), (#"\bdunkin\b"#, "Dunkin'"),
+        (#"\b7-?eleven\b"#, "7-Eleven"), (#"\bikea\b"#, "IKEA"), (#"\boffice ?depot\b"#, "Office Depot"),
+    ]
+    /// Slogans that name the store when its logo doesn't read as text, wherever they are printed.
+    private static let slogans: [(pattern: String, name: String)] = [
+        (#"\bsave money\W+live better\b"#, "Walmart"), (#"\bexpect more\W+pay less\b"#, "Target"),
+        (#"\bmore saving\W+more doing\b"#, "The Home Depot"), (#"\bcorner of happy (?:&|and) healthy\b"#, "Walgreens"),
+    ]
+
+    private static func matches(_ pattern: String, _ text: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// The store, named as a bank shows its charges: "Walmart", not its slogan, address, or store number.
     static func merchant(in rows: [String]) -> String? {
         if isAmazon(rows) { return "Amazon" }
-        for row in rows.prefix(6) {
+        if let slogan = slogans.first(where: { slogan in rows.contains { matches(slogan.pattern, $0) } }) { return slogan.name }
+        // Items can name other brands, so only rows without a price count, and the first that names a store wins:
+        // a chain in "123 Target Way" or "CHIPOTLE TORTILLA CHIPS" is not the merchant.
+        let header = rows.prefix(8).filter { amounts(in: $0).isEmpty }
+        for row in rows {
+            if let found = row.range(of: welcome, options: .regularExpression),
+               let name = merchantName(row[found].replacingOccurrences(of: welcome, with: "$1", options: .regularExpression)) { return name }
+        }
+        for row in header {
             let trimmed = row.trimmingCharacters(in: .whitespacesAndNewlines)
             let letters = trimmed.filter(\.isLetter).count
-            guard letters >= 3, letters * 2 >= trimmed.count else { continue }
-            guard !notMerchant.contains(where: trimmed.lowercased().contains), amounts(in: trimmed).isEmpty else { continue }
-            let isShouting = trimmed == trimmed.uppercased()
-            return isShouting ? trimmed.capitalized : fixingCase(trimmed)
+            guard letters >= 3, letters * 2 >= trimmed.count, !matches(storeDetails, trimmed) else { continue }
+            guard !notMerchant.contains(where: trimmed.lowercased().contains) else { continue }
+            if let name = merchantName(trimmed) { return name }
         }
         return nil
+    }
+
+    /// The name a bank shows for a charge: "WAL-MART SUPERCENTER #5612" is Walmart,
+    /// "JOE'S PIZZA #3" is Joe's Pizza, and "Blue Bottle Coffee, Inc." is Blue Bottle Coffee.
+    static func merchantName(_ text: String) -> String? {
+        if let chain = chains.first(where: { matches($0.pattern, text) }) { return chain.name }
+        var name = text
+        for (pattern, replacement) in [
+            (#"(?i)\s*(?:#|\bstore\b|\bno\.)\s*#?\s*\d+.*$"#, ""),  // A store number and what follows it.
+            (#"\s+[-–—|]\s+.*$"#, ""),  // A location: "Pret A Manger - Fleet St".
+            (#"(?i)\.(?:com|net|org|co|io)$"#, ""),
+            (#"\s+\d{3,}$"#, ""),
+        ] { name = name.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression) }
+        while let legal = name.range(of: #"(?i),?\s+(?:inc|llc|l\.l\.c|ltd|limited|corp|corporation|gmbh|plc)\.?$"#, options: .regularExpression) {
+            name.removeSubrange(legal)
+        }
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: ",.-|#*").union(.whitespaces))
+        guard name.filter(\.isLetter).count >= 2 else { return nil }
+        return name == name.uppercased() ? titleCased(name) : fixingCase(name)
+    }
+
+    /// "JOE'S PIZZA" as "Joe's Pizza", and "B&H PHOTO" as "B&H Photo".
+    static func titleCased(_ text: String) -> String {
+        let letters = Array(text.lowercased())
+        return letters.indices.map { i in
+            let c = letters[i]
+            guard c.isLetter, i == 0 || !letters[i - 1].isLetter else { return String(c) }
+            // A possessive "'s" stays lowercase, unlike the name in "O'Reilly".
+            let possessive = i > 1 && "'’".contains(letters[i - 1]) && letters[i - 2].isLetter && (i + 1 == letters.count || !letters[i + 1].isLetter)
+            return possessive ? String(c) : c.uppercased()
+        }.joined()
     }
 }

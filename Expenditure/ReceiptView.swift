@@ -85,29 +85,25 @@ struct ReceiptView: View {
                 }
             }
 
-            Section {
-                ForEach($receipt.items) { $item in
-                    HStack {
-                        TextField("Item", text: $item.name)
-                            .focused($focus, equals: .itemName(item.id))
-                        ItemAmountField(amount: $item.amount, isFocused: focus == .itemAmount(item.id))
-                            .focused($focus, equals: .itemAmount(item.id))
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                            .frame(maxWidth: 100)
-                    }
-                }
-                .onDelete { receipt.items.remove(atOffsets: $0) }
+            Section("Items") {
+                lines($receipt.items, placeholder: "Item", keyboard: .decimalPad, priceID: "itemPrice")
                 Button("Add Item", systemImage: "plus") {
                     receipt.items.append(LineItem(name: "", amount: 0))
                 }
+            }
+
+            Section {
+                // The minus key is only on this keyboard, and a discount needs it.
+                lines($receipt.charges, placeholder: "Tax, tip, fee, or discount", keyboard: .numbersAndPunctuation, priceID: "chargePrice")
+                Button("Add Charge", systemImage: "plus") {
+                    receipt.charges.append(LineItem(name: "", amount: 0))
+                }
             } header: {
-                Text("Items")
+                Text("Tax, Tip & Fees")
             } footer: {
-                let itemsTotal = receipt.items.reduce(Decimal(0)) { $0 + $1.amount }
-                if !receipt.items.isEmpty && itemsTotal != receipt.amount {
-                    Text("Items add up to \(itemsTotal.money(currency)) of the \(receipt.amount.money(currency)) total, before tax and tip.")
+                let sum = (receipt.items + receipt.charges).reduce(Decimal(0)) { $0 + $1.amount }
+                if !(receipt.items.isEmpty && receipt.charges.isEmpty) && sum != receipt.amount {
+                    Text("Items and charges add up to \(sum.money(currency)) of the \(receipt.amount.money(currency)) total.")
                 }
             }
 
@@ -138,6 +134,24 @@ struct ReceiptView: View {
         .onChange(of: amountText) { _, text in
             receipt.amount = Decimal(string: text, locale: .current) ?? 0
         }
+    }
+
+    /// Editable rows of names and prices, such as the items or the charges.
+    private func lines(_ lines: Binding<[LineItem]>, placeholder: String, keyboard: UIKeyboardType, priceID: String) -> some View {
+        ForEach(lines) { $line in
+            HStack {
+                TextField(placeholder, text: $line.name)
+                    .focused($focus, equals: .itemName(line.id))
+                ItemAmountField(amount: $line.amount, isFocused: focus == .itemAmount(line.id))
+                    .focused($focus, equals: .itemAmount(line.id))
+                    .keyboardType(keyboard)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(maxWidth: 100)
+                    .accessibilityIdentifier(priceID)
+            }
+        }
+        .onDelete { lines.wrappedValue.remove(atOffsets: $0) }
     }
 
     private var currencySymbol: String {

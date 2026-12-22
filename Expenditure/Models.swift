@@ -17,8 +17,10 @@ final class Receipt {
     var createdAt: Date = Date.now
     var invoice: Invoice?
     var items: [LineItem] = []
+    /// Tax, tip, fees, and discounts, listed after the items. Items and charges add up to the amount.
+    var charges: [LineItem] = []
 
-    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", pages: [Data] = [], original: Data? = nil, items: [LineItem] = []) {
+    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", pages: [Data] = [], original: Data? = nil, items: [LineItem] = [], charges: [LineItem] = []) {
         self.merchant = merchant
         self.amount = amount
         self.date = date
@@ -27,6 +29,7 @@ final class Receipt {
         self.laterPages = Array(pages.dropFirst())
         self.original = original
         self.items = items
+        self.charges = charges
     }
 
     /// Every page image, in order.
@@ -35,7 +38,7 @@ final class Receipt {
     var displayMerchant: String { merchant.isEmpty ? "Receipt" : merchant }
 }
 
-/// One purchased item on a receipt, such as "Latte 5.75".
+/// One purchased item on a receipt, such as "Latte 5.75", or a charge such as "Tip 2.00". A discount is negative.
 nonisolated struct LineItem: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var name: String
