@@ -1,7 +1,6 @@
 # Generates Expenditure.xcodeproj with `xcodegen generate`.
 name: Expenditure
 options:
-  bundleIdPrefix: com.partavocado
   deploymentTarget:
     iOS: "27.0"
   createIntermediateGroups: true
@@ -11,7 +10,11 @@ settings:
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # To sign for a device, set your team ID, and if Xcode says an identifier isn't available, change APP_ID
+    # to one nobody has registered. Bundle IDs, the App Group (group.$(APP_ID)), and the ID the app and its
+    # share extension use at runtime all come from APP_ID, so it's the only place to change.
     DEVELOPMENT_TEAM: ""
+    APP_ID: com.partavocado.expenditure.ncn001
 targets:
   Expenditure:
     type: application
@@ -22,12 +25,14 @@ targets:
     entitlements:
       path: Expenditure/Expenditure.entitlements
       properties: &appGroup
-        com.apple.security.application-groups: [group.com.partavocado.expenditure]
+        com.apple.security.application-groups: [group.$(APP_ID)]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         GENERATE_INFOPLIST_FILE: YES
+        # Merged into the generated Info.plist. Holds only AppGroupIdentifier, which ReceiptInbox reads.
+        INFOPLIST_FILE: Expenditure/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Expenditure
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
         INFOPLIST_KEY_NSCameraUsageDescription: Expenditure uses the camera to scan receipts.
@@ -54,6 +59,7 @@ targets:
         CFBundleDisplayName: Expenditure
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(APP_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -65,7 +71,7 @@ targets:
               ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf").@count > 0).@count > 0
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure.share
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).share
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         # Apple requires extensions to support iPad even when the app is iPhone only.
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -78,7 +84,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).tests
   ExpenditureUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -88,7 +94,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).uitests
         TEST_TARGET_NAME: Expenditure
 schemes:
   Expenditure:

@@ -89,6 +89,7 @@
 		8BB7BAF2BF8DE2106A6D3F88 /* ShareFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFiles.swift; sourceTree = "<group>"; };
 		930CA515523C50579D33AE9F /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		94EFEC7D368485BAE3969F76 /* ReceiptImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptImporter.swift; sourceTree = "<group>"; };
+		94F11D7CE3B9ABE5C92FFDED /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9B7928B4368298AC15021E2E /* ExpenditureUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ExpenditureUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A29FD2B312A0887578253B43 /* 2-dinner.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "2-dinner.png"; sourceTree = "<group>"; };
 		A3F3C21EFDF47A157C8BBB75 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -137,6 +138,7 @@
 				09FE59B3D8837A204F63F3EF /* ExpenditureApp.swift */,
 				59907BFEA84486749370E4EB /* ExportView.swift */,
 				88158EE3D3B6FB33824FC6EB /* HomeView.swift */,
+				94F11D7CE3B9ABE5C92FFDED /* Info.plist */,
 				D20DBDBA132988093069E34E /* InvoicePDF.swift */,
 				DED520883CA23FCE3231CB13 /* InvoiceView.swift */,
 				930CA515523C50579D33AE9F /* Models.swift */,
@@ -396,6 +398,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APP_ID = com.partavocado.expenditure.ncn001;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -469,7 +472,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Expenditure.app/Expenditure";
@@ -486,7 +489,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Expenditure;
@@ -503,7 +506,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.share;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).share";
 				SDKROOT = iphoneos;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -518,6 +521,7 @@
 				CODE_SIGN_ENTITLEMENTS = Expenditure/Expenditure.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Expenditure/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expenditure;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
@@ -529,7 +533,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID)";
 				SDKROOT = iphoneos;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -546,7 +550,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.share;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).share";
 				SDKROOT = iphoneos;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -557,6 +561,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APP_ID = com.partavocado.expenditure.ncn001;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -621,6 +626,7 @@
 				CODE_SIGN_ENTITLEMENTS = Expenditure/Expenditure.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Expenditure/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Expenditure;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
@@ -632,7 +638,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID)";
 				SDKROOT = iphoneos;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -649,7 +655,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Expenditure;
@@ -666,7 +672,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Expenditure.app/Expenditure";
