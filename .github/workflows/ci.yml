@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: 2.49.1
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  # Receipt text recognition differs between iOS releases, and the tests expect iOS 27.3's.
+  IOS_VERSION: "27.3"
+  DEVICE_TYPE: iPhone 17
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache XcodeGen
+        id: xcodegen-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install XcodeGen
+        if: steps.xcodegen-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o /tmp/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          unzip -q /tmp/xcodegen.zip -d ~/xcodegen
+
+      - name: Generate project
+        run: |
+          ~/xcodegen/xcodegen/bin/xcodegen generate
+          if ! git diff --exit-code -- Expenditure.xcodeproj; then
+            echo "::error::Expenditure.xcodeproj is out of date. Run 'xcodegen generate' and commit the result."
+            exit 1
+          fi
+
+      - name: Create simulator
+        run: |
+          runtime() { xcrun simctl list runtimes -j | jq -r --arg v "$IOS_VERSION" '[.runtimes[] | select(.platform == "iOS" and .version == $v and .isAvailable)][0].identifier // empty'; }
+          id=$(runtime)
+          if [ -z "$id" ]; then
+            echo "iOS $IOS_VERSION simulator runtime is missing; downloading it."
+            xcodebuild -downloadPlatform iOS -buildVersion "$IOS_VERSION"
+            id=$(runtime)
+          fi
+          udid=$(xcrun simctl create "CI $DEVICE_TYPE" "$DEVICE_TYPE" "$id")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid"
+          echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: Build app, share extension, and tests
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Expenditure.xcodeproj -scheme Expenditure \
+            -destination "$DESTINATION" -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+          test -d DerivedData/Build/Products/Debug-iphonesimulator/Expenditure.app/PlugIns/ExpenditureShare.appex
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Expenditure.xcodeproj -scheme Expenditure \
+            -destination "$DESTINATION" -derivedDataPath DerivedData \
+            -only-testing:ExpenditureTests \
+            -resultBundlePath TestResults/UnitTests.xcresult \
+            | xcbeautify --renderer github-actions
+
+      - name: UI tests
+        # Runs even when unit tests fail, so one run reports both.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Expenditure.xcodeproj -scheme Expenditure \
+            -destination "$DESTINATION" -derivedDataPath DerivedData \
+            -only-testing:ExpenditureUITests \
+            -retry-tests-on-failure -test-iterations 3 \
+            -resultBundlePath TestResults/UITests.xcresult \
+            | xcbeautify --renderer github-actions
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+          if-no-files-found: ignore
