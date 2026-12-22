@@ -9,7 +9,12 @@ struct ReceiptView: View {
     @AppStorage(Prefs.currency) private var currency = Prefs.defaultCurrency
     @State private var amountText = ""
     @State private var showingImage = false
-    @FocusState private var amountFocused: Bool
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable {
+        case amount, merchant, note
+        case itemName(LineItem.ID), itemAmount(LineItem.ID)
+    }
 
     var body: some View {
         Form {
@@ -40,7 +45,7 @@ struct ReceiptView: View {
                         Text(currencySymbol).foregroundStyle(.secondary)
                         TextField("0.00", text: $amountText)
                             .keyboardType(.decimalPad)
-                            .focused($amountFocused)
+                            .focused($focus, equals: .amount)
                             .fixedSize()
                             .accessibilityIdentifier("amountField")
                     }
@@ -48,12 +53,14 @@ struct ReceiptView: View {
                 }
                 LabeledContent("Merchant") {
                     TextField("Name", text: $receipt.merchant)
+                        .focused($focus, equals: .merchant)
                         .textInputAutocapitalization(.words)
                         .multilineTextAlignment(.trailing)
                 }
                 DatePicker("Date", selection: $receipt.date, displayedComponents: .date)
                 LabeledContent("Note") {
                     TextField("Optional", text: $receipt.note, axis: .vertical)
+                        .focused($focus, equals: .note)
                         .multilineTextAlignment(.trailing)
                 }
             } footer: {
@@ -82,7 +89,9 @@ struct ReceiptView: View {
                 ForEach($receipt.items) { $item in
                     HStack {
                         TextField("Item", text: $item.name)
-                        TextField("0.00", value: $item.amount, format: .number.precision(.fractionLength(2)))
+                            .focused($focus, equals: .itemName(item.id))
+                        ItemAmountField(amount: $item.amount, isFocused: focus == .itemAmount(item.id))
+                            .focused($focus, equals: .itemAmount(item.id))
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .monospacedDigit()
@@ -115,16 +124,16 @@ struct ReceiptView: View {
         .navigationTitle(receipt.displayMerchant)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .keyboard) {
-                Button("Done") {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            // A keyboard toolbar floats over the form and covers the fields being edited.
+            if focus != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", systemImage: "checkmark") { focus = nil }
                 }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .onAppear {
             amountText = receipt.amount == 0 ? "" : receipt.amount.formatted(.number.precision(.fractionLength(2)).grouping(.never))
-            if receipt.amount == 0 { amountFocused = true }
+            if receipt.amount == 0 { focus = .amount }
         }
         .onChange(of: amountText) { _, text in
             receipt.amount = Decimal(string: text, locale: .current) ?? 0
@@ -133,6 +142,36 @@ struct ReceiptView: View {
 
     private var currencySymbol: String {
         Locale.current.currencySymbol(for: currency)
+    }
+}
+
+/// Shows zero as an empty field, so its placeholder appears and typing replaces it.
+/// Keeps the typed text itself, because a `TextField` with a format can rewrite it between keystrokes.
+private struct ItemAmountField: View {
+    @Binding var amount: Decimal
+    let isFocused: Bool
+    @State private var text = ""
+
+    private let format = Decimal.FormatStyle.number.precision(.fractionLength(2))
+
+    var body: some View {
+        TextField("0.00", text: $text)
+            .onAppear(perform: showAmount)
+            .onChange(of: text) { _, text in
+                // Only typing changes the amount. Showing it rounds the text to two decimals.
+                guard isFocused else { return }
+                // Text that isn't a number keeps the previous amount.
+                if text.isEmpty {
+                    amount = 0
+                } else if let typed = try? Decimal(text, format: format), typed != amount {
+                    amount = typed
+                }
+            }
+            .onChange(of: isFocused) { if !isFocused { showAmount() } }
+    }
+
+    private func showAmount() {
+        text = amount == 0 ? "" : amount.formatted(format)
     }
 }
 

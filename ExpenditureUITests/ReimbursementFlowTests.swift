@@ -36,6 +36,23 @@ final class ReimbursementFlowTests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         snapshot("2b-items")
+
+        // A new item's price starts as a placeholder, so typing replaces it.
+        app.buttons["Add Item"].tap()
+        let prices = app.textFields.matching(NSPredicate(format: "placeholderValue == '0.00' AND identifier != 'amountField'"))
+        let newPrice = prices.element(boundBy: prices.count - 1)
+        newPrice.tap()
+        newPrice.typeText("4.05")
+        XCTAssertEqual(newPrice.value as? String, "4.05")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+
+        // The price is still there after leaving the receipt and coming back.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.staticTexts["Blue Bottle Coffee"].tap()
+        XCTAssertTrue(app.textFields["amountField"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == '4.05'")).firstMatch.waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // The first invoice takes every receipt except the taxi.
