@@ -17,6 +17,12 @@ targets:
     type: application
     platform: iOS
     sources: [Expenditure]
+    dependencies:
+      - target: ExpenditureShare
+    entitlements:
+      path: Expenditure/Expenditure.entitlements
+      properties: &appGroup
+        com.apple.security.application-groups: [group.com.partavocado.expenditure]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure
@@ -32,6 +38,37 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
+  # Puts Expenditure in other apps' share sheets.
+  ExpenditureShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ExpenditureShare
+      - Expenditure/ReceiptInbox.swift
+    entitlements:
+      path: ExpenditureShare/ExpenditureShare.entitlements
+      properties: *appGroup
+    info:
+      path: ExpenditureShare/Info.plist
+      properties:
+        CFBundleDisplayName: Expenditure
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Offered whenever the share includes an image or a PDF.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file,
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf").@count > 0).@count > 0
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.partavocado.expenditure.share
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        # Apple requires extensions to support iPad even when the app is iPhone only.
+        TARGETED_DEVICE_FAMILY: "1,2"
   ExpenditureTests:
     type: bundle.unit-test
     platform: iOS

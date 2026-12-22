@@ -3,13 +3,17 @@ import SwiftUI
 
 @main
 struct ExpenditureApp: App {
+    /// Kept in the app's own container. By default SwiftData would move it to the App Group that shared files use.
+    private let container = try! ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(
+        isStoredInMemoryOnly: ProcessInfo.processInfo.arguments.contains("-inMemory"), groupContainer: .none))
+
     init() { ShareFiles.removeAll() }
 
     var body: some Scene {
         WindowGroup {
             HomeView()
         }
-        .modelContainer(for: [Receipt.self, Invoice.self], inMemory: ProcessInfo.processInfo.arguments.contains("-inMemory"))
+        .modelContainer(container)
     }
 }
 

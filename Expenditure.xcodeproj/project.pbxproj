@@ -15,16 +15,20 @@
 		4484C9D8D10515FAB076FB4A /* ReceiptReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 888F5F42992A4664FF4D249E /* ReceiptReader.swift */; };
 		5BFBE0A250B97AF61D8544A7 /* InvoiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DED520883CA23FCE3231CB13 /* InvoiceView.swift */; };
 		64755A9BF609764D8D402661 /* ShareFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB7BAF2BF8DE2106A6D3F88 /* ShareFiles.swift */; };
+		81C61DB491C73CDA65BB888A /* ReceiptInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0A673D9407E9B335E0E479E /* ReceiptInbox.swift */; };
 		8C0CB554C7F5429465721D34 /* ReceiptReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A188B10B5C60E598C3B3E8D /* ReceiptReaderTests.swift */; };
 		92CA269360704939F570A6DA /* ReceiptImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94EFEC7D368485BAE3969F76 /* ReceiptImporter.swift */; };
 		9329EA367DAF94E17E1255D9 /* 1-coffee-photo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 41A00C896635B8B6112136E5 /* 1-coffee-photo.jpg */; };
 		A27AC3595B80F43BA1003F5A /* ReceiptCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFF2468A4E1EDFE854CD42E /* ReceiptCleaner.swift */; };
 		AE87862AA3F8D0E98A56D874 /* ReimbursementFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 531ECFE0799302B540148FB4 /* ReimbursementFlowTests.swift */; };
+		B280FA87B9D36090815AD964 /* ExpenditureShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8ACF77BF5D39C5009B641A2E /* ExpenditureShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B860AFCC445FD73450D283DE /* ReceiptInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0A673D9407E9B335E0E479E /* ReceiptInbox.swift */; };
 		B8AFE80F7DDFB70A9D2BD471 /* ExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59907BFEA84486749370E4EB /* ExportView.swift */; };
 		BF9D7C95DE1B9C58DBDBA571 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88158EE3D3B6FB33824FC6EB /* HomeView.swift */; };
 		DA5D50021A4043F3B6662D77 /* ReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD446EBF373374EE3B36885 /* ReceiptView.swift */; };
 		EA7F96375DAEA664D1A9E583 /* 3-taxi.png in Resources */ = {isa = PBXBuildFile; fileRef = DD7B27CCB80C719A195DEBE1 /* 3-taxi.png */; };
 		EDF9B0D98317FCB46E0F009F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F03D622B702891A1A4B4AD /* SettingsView.swift */; };
+		EFB319C9DE3322A7697D8DF5 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F3C21EFDF47A157C8BBB75 /* ShareViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,11 +46,34 @@
 			remoteGlobalIDString = 7B4A5B94356A0B94FC6C6152;
 			remoteInfo = Expenditure;
 		};
+		4AB87B605EE4B07A89DF8852 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4BB918B3CE6BCD4DCC01258D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 58F5A10658DDB63758D84B8E;
+			remoteInfo = ExpenditureShare;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DEF8B1BD15E1DDD5C8043645 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B280FA87B9D36090815AD964 /* ExpenditureShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		09FE59B3D8837A204F63F3EF /* ExpenditureApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenditureApp.swift; sourceTree = "<group>"; };
 		0DD446EBF373374EE3B36885 /* ReceiptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptView.swift; sourceTree = "<group>"; };
+		163E79410E73CE966953FD67 /* Expenditure.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Expenditure.entitlements; sourceTree = "<group>"; };
+		18357E804F8058E47E0ED73C /* ExpenditureShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ExpenditureShare.entitlements; sourceTree = "<group>"; };
 		1C74D121B689AC5F3ECC6672 /* Expenditure.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Expenditure.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		36015ECF4F553D363ACA5517 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		41A00C896635B8B6112136E5 /* 1-coffee-photo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "1-coffee-photo.jpg"; sourceTree = "<group>"; };
@@ -58,11 +85,15 @@
 		7BFF2468A4E1EDFE854CD42E /* ReceiptCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptCleaner.swift; sourceTree = "<group>"; };
 		88158EE3D3B6FB33824FC6EB /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		888F5F42992A4664FF4D249E /* ReceiptReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptReader.swift; sourceTree = "<group>"; };
+		8ACF77BF5D39C5009B641A2E /* ExpenditureShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ExpenditureShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8BB7BAF2BF8DE2106A6D3F88 /* ShareFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFiles.swift; sourceTree = "<group>"; };
 		930CA515523C50579D33AE9F /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		94EFEC7D368485BAE3969F76 /* ReceiptImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptImporter.swift; sourceTree = "<group>"; };
 		9B7928B4368298AC15021E2E /* ExpenditureUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ExpenditureUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A29FD2B312A0887578253B43 /* 2-dinner.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "2-dinner.png"; sourceTree = "<group>"; };
+		A3F3C21EFDF47A157C8BBB75 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		B0A673D9407E9B335E0E479E /* ReceiptInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptInbox.swift; sourceTree = "<group>"; };
+		C49437CADB4E0C90F52D0185 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D20DBDBA132988093069E34E /* InvoicePDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoicePDF.swift; sourceTree = "<group>"; };
 		DD7B27CCB80C719A195DEBE1 /* 3-taxi.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "3-taxi.png"; sourceTree = "<group>"; };
 		DED520883CA23FCE3231CB13 /* InvoiceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceView.swift; sourceTree = "<group>"; };
@@ -81,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				1C74D121B689AC5F3ECC6672 /* Expenditure.app */,
+				8ACF77BF5D39C5009B641A2E /* ExpenditureShare.appex */,
 				7B4FF3F5FE1F7F8009D36AF0 /* ExpenditureTests.xctest */,
 				9B7928B4368298AC15021E2E /* ExpenditureUITests.xctest */,
 			);
@@ -101,6 +133,7 @@
 			isa = PBXGroup;
 			children = (
 				36015ECF4F553D363ACA5517 /* Assets.xcassets */,
+				163E79410E73CE966953FD67 /* Expenditure.entitlements */,
 				09FE59B3D8837A204F63F3EF /* ExpenditureApp.swift */,
 				59907BFEA84486749370E4EB /* ExportView.swift */,
 				88158EE3D3B6FB33824FC6EB /* HomeView.swift */,
@@ -109,6 +142,7 @@
 				930CA515523C50579D33AE9F /* Models.swift */,
 				7BFF2468A4E1EDFE854CD42E /* ReceiptCleaner.swift */,
 				94EFEC7D368485BAE3969F76 /* ReceiptImporter.swift */,
+				B0A673D9407E9B335E0E479E /* ReceiptInbox.swift */,
 				888F5F42992A4664FF4D249E /* ReceiptReader.swift */,
 				0DD446EBF373374EE3B36885 /* ReceiptView.swift */,
 				69F03D622B702891A1A4B4AD /* SettingsView.swift */,
@@ -121,10 +155,21 @@
 			isa = PBXGroup;
 			children = (
 				52DA2ABAF4D7571950AFBAE9 /* Expenditure */,
+				97351DBF5F027002C1A2D3E7 /* ExpenditureShare */,
 				2BF1652EBD265CCDA27E9698 /* ExpenditureTests */,
 				B98F0AAE9C59C898941BA594 /* ExpenditureUITests */,
 				2D708437C3BDF232C7811B1E /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		97351DBF5F027002C1A2D3E7 /* ExpenditureShare */ = {
+			isa = PBXGroup;
+			children = (
+				18357E804F8058E47E0ED73C /* ExpenditureShare.entitlements */,
+				C49437CADB4E0C90F52D0185 /* Info.plist */,
+				A3F3C21EFDF47A157C8BBB75 /* ShareViewController.swift */,
+			);
+			path = ExpenditureShare;
 			sourceTree = "<group>";
 		};
 		B98F0AAE9C59C898941BA594 /* ExpenditureUITests */ = {
@@ -158,16 +203,35 @@
 			productReference = 9B7928B4368298AC15021E2E /* ExpenditureUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		58F5A10658DDB63758D84B8E /* ExpenditureShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E63916A6528F2CBF1C44EFEB /* Build configuration list for PBXNativeTarget "ExpenditureShare" */;
+			buildPhases = (
+				5A3DC6A454E009FF3298379B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ExpenditureShare;
+			packageProductDependencies = (
+			);
+			productName = ExpenditureShare;
+			productReference = 8ACF77BF5D39C5009B641A2E /* ExpenditureShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		7B4A5B94356A0B94FC6C6152 /* Expenditure */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6F8159C22BE84D60C1E11452 /* Build configuration list for PBXNativeTarget "Expenditure" */;
 			buildPhases = (
 				6E186A15A43B47D31FC4D42C /* Sources */,
 				EF1BC39892C5C2649271EA4A /* Resources */,
+				DEF8B1BD15E1DDD5C8043645 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5363E464535F613D06285F75 /* PBXTargetDependency */,
 			);
 			name = Expenditure;
 			packageProductDependencies = (
@@ -207,6 +271,9 @@
 						DevelopmentTeam = "";
 						TestTargetID = 7B4A5B94356A0B94FC6C6152;
 					};
+					58F5A10658DDB63758D84B8E = {
+						DevelopmentTeam = "";
+					};
 					7B4A5B94356A0B94FC6C6152 = {
 						DevelopmentTeam = "";
 					};
@@ -230,6 +297,7 @@
 			projectRoot = "";
 			targets = (
 				7B4A5B94356A0B94FC6C6152 /* Expenditure */,
+				58F5A10658DDB63758D84B8E /* ExpenditureShare */,
 				C02D3342809B1FB1621B2DAE /* ExpenditureTests */,
 				037D802E78BF402F3CE95961 /* ExpenditureUITests */,
 			);
@@ -266,6 +334,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A3DC6A454E009FF3298379B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B860AFCC445FD73450D283DE /* ReceiptInbox.swift in Sources */,
+				EFB319C9DE3322A7697D8DF5 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6E186A15A43B47D31FC4D42C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -278,6 +355,7 @@
 				158D442F53D4CAFEB322D287 /* Models.swift in Sources */,
 				A27AC3595B80F43BA1003F5A /* ReceiptCleaner.swift in Sources */,
 				92CA269360704939F570A6DA /* ReceiptImporter.swift in Sources */,
+				81C61DB491C73CDA65BB888A /* ReceiptInbox.swift in Sources */,
 				4484C9D8D10515FAB076FB4A /* ReceiptReader.swift in Sources */,
 				DA5D50021A4043F3B6662D77 /* ReceiptView.swift in Sources */,
 				EDF9B0D98317FCB46E0F009F /* SettingsView.swift in Sources */,
@@ -296,6 +374,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		5363E464535F613D06285F75 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 58F5A10658DDB63758D84B8E /* ExpenditureShare */;
+			targetProxy = 4AB87B605EE4B07A89DF8852 /* PBXContainerItemProxy */;
+		};
 		84E1B305E5570C98026B4534 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 7B4A5B94356A0B94FC6C6152 /* Expenditure */;
@@ -410,11 +493,29 @@
 			};
 			name = Debug;
 		};
+		53FB1C0DA894974AAF643759 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ExpenditureShare/ExpenditureShare.entitlements;
+				INFOPLIST_FILE = ExpenditureShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.share;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		66B714523289F380B7BC990B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Expenditure/Expenditure.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Expenditure;
@@ -432,6 +533,23 @@
 				SDKROOT = iphoneos;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		6F6213167921B2024FF7EF52 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ExpenditureShare/ExpenditureShare.entitlements;
+				INFOPLIST_FILE = ExpenditureShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.partavocado.expenditure.share;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -500,6 +618,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Expenditure/Expenditure.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Expenditure;
@@ -589,6 +708,15 @@
 			buildConfigurations = (
 				518E6E6678EB835CEDB77EC3 /* Debug */,
 				D200852E327516E26AC1E668 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E63916A6528F2CBF1C44EFEB /* Build configuration list for PBXNativeTarget "ExpenditureShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6F6213167921B2024FF7EF52 /* Debug */,
+				53FB1C0DA894974AAF643759 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

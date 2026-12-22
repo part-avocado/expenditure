@@ -5,6 +5,7 @@ import VisionKit
 
 struct HomeView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @Query(filter: #Predicate<Receipt> { $0.invoice == nil }, sort: \Receipt.date, order: .reverse)
     private var unclaimed: [Receipt]
     @Query(sort: \Invoice.createdAt, order: .reverse) private var invoices: [Invoice]
@@ -18,6 +19,9 @@ struct HomeView: View {
     /// The invoice new receipts go onto, when they are added from an invoice.
     @State private var addingTo: Invoice?
     @State private var reading = false
+    @State private var importingShared = false
+    /// What to tell you when a shared file didn't become a receipt.
+    @State private var sharedProblem: String?
     @State private var exporting = false
     @State private var showingSettings = false
 
@@ -100,6 +104,13 @@ struct HomeView: View {
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { [invoice = addingTo] in await save(ReceiptImporter.receipts(fromFiles: urls), to: invoice) } }
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Task { await importShared() } }
+        }
+        .alert("Shared Receipts", isPresented: Binding { sharedProblem != nil } set: { if !$0 { sharedProblem = nil } }) {
+        } message: {
+            Text(sharedProblem ?? "")
+        }
         .sheet(isPresented: $exporting) { ExportView { path.append($0) } }
         .sheet(isPresented: $showingSettings) { SettingsView() }
         #if DEBUG
@@ -148,6 +159,36 @@ struct HomeView: View {
         reading = false
         // One receipt: open it so you can check what was read. Several: they land in the list.
         if receipts.count == 1, let receipt = receipts.first { path.append(receipt) }
+    }
+
+    /// Saves receipts shared from other apps, one file at a time. Each file leaves the inbox right after its receipt
+    /// is saved, so stopping partway neither loses a receipt nor adds one twice.
+    private func importShared() async {
+        guard !importingShared else { return }
+        importingShared = true
+        defer { importingShared = false }
+        var saved: [Receipt] = []
+        // Lists the inbox again each time, to include files shared during the import.
+        while let file = ReceiptInbox.files().first {
+            guard let incoming = ReceiptImporter.receipts(fromFiles: [file]).first else {
+                sharedProblem = "A shared file couldn't be opened. Try sharing it again."
+                guard ReceiptInbox.remove(file) else { break }
+                continue
+            }
+            reading = true
+            let receipts = await ReceiptImporter.importReceipts([incoming], into: context)
+            // Unsaved changes mean the save failed. The file stays for the next time the app opens.
+            if context.hasChanges {
+                receipts.forEach(context.delete)
+                sharedProblem = "A shared receipt couldn't be saved. Expenditure will try again the next time you open it."
+                break
+            }
+            saved += receipts
+            guard ReceiptInbox.remove(file) else { break }
+        }
+        guard !saved.isEmpty || sharedProblem != nil else { return }
+        reading = false
+        if saved.count == 1, let receipt = saved.first { path.append(receipt) }
     }
 
     #if DEBUG
