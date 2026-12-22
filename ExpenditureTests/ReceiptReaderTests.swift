@@ -21,7 +21,7 @@ struct ReceiptReaderTests {
         }.shuffled()
     }
 
-    private let now = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 21))!
+    private let now = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 23))!
 
     @Test func takesAmountChargedAfterTipOverEarlierTotal() {
         let scan = ReceiptReader.parse(lines([
@@ -59,6 +59,25 @@ struct ReceiptReaderTests {
         ]), now: now)
         #expect(scan.items.map(\.name) == ["Tasting Menu x2", "Taxi voucher", "Wine Pairing"])
         #expect(scan.items.map(\.amount) == [650, 12, 300].map { Decimal($0) })
+    }
+
+    @Test func aTaxNoteWithoutAnAmountDoesNotEndTheItems() {
+        let scan = ReceiptReader.parse(lines(["Pret A Manger", "Flat White|3.45", "Tax included in prices", "Thank you", "Croissant|2.10", "Total|5.55"]), now: now)
+        #expect(scan.items.map(\.name) == ["Flat White", "Croissant"])
+        #expect(scan.amount == Decimal(string: "5.55"))
+    }
+
+    /// On paper, a missed total amount is not taken from the last item above its label.
+    @Test func aPaperTotalWithoutItsAmountIsNotTheLastItem() {
+        let scan = ReceiptReader.parse(lines(["Corner Cafe", "Latte|$3.00", "Sandwich|$8.00", "Total", "Thank you", "Visa|$11.00"]), now: now)
+        #expect(scan.amount == Decimal(string: "11.00"))
+        #expect(scan.items.map(\.name) == ["Latte", "Sandwich"])
+    }
+
+    @Test func aShopsContactAddressDoesNotMakeAPaperReceiptAnEmail() {
+        let scan = ReceiptReader.parse(lines(["Joe's Coffee", "hello@joescoffee.com", "Date: December 20, 2026", "Latte|$3.20", "Total|$3.20"]), now: now)
+        #expect(scan.merchant == "Joe's Coffee")
+        #expect(scan.items.map(\.name) == ["Latte"])
     }
 
     @Test func garbledCapitalsAreRecasedButBrandNamesKept() {
@@ -292,6 +311,122 @@ struct ReceiptReaderTests {
     @Test func amountsIgnoreDatesAndQuantities() {
         #expect(ReceiptReader.amounts(in: "12.05.2026 Qty 2 x 125.00") == [Decimal(string: "125.00")!])
         #expect(ReceiptReader.amounts(in: "1.234,56") == [Decimal(string: "1234.56")!])
+        #expect(ReceiptReader.amounts(in: "24.52 miles · 38.50 min · 11:46 am · 12.01 pm · 8.25% · ••••7058 · TX 75201 · $6.90") == [Decimal(string: "6.90")!])
+    }
+
+    private func day(_ date: Date?) -> DateComponents? {
+        date.map { Calendar.current.dateComponents([.year, .month, .day], from: $0) }
+    }
+
+    /// What text recognition reads off a screenshot of a Tesla Robotaxi receipt in Apple Mail.
+    @Test func mailScreenshotIsNamedForItsSenderAndReadsTheTotalAboveItsLabel() {
+        let scan = ReceiptReader.parse(lines([
+            "From: Tesla noreply@tesla.com", "Subject: Robotaxi Ride Receipt on December 22, 2026",
+            "Date: Dec 22, 2026 at 12:02:01", "To: alex.rivera@icloud.com",
+            "Thanks for the ride, Alex Rivera", "Trip Summary for December 22, 2026",
+            "Trip Summary|$6.90", "1.8 mi - 14 min . YPV9869|Total",
+            "9 Pickup|11:46 am", "2121 McKinney Ave, Dallas, TX 75201", "P Giant Eyeball|12:01 pm", "1601 Main St, Dallas, TX 75201",
+            "Payment", "Trip Fare|$6.90", "Payment Method|(aPay) •..•7058",
+            "Iif you have questions or concerns about your ride contact us.", "T=SLH", "2026 Tesla, Inc.", "Privacy & Legal|Careers",
+        ]), now: now)
+        #expect(scan.merchant == "Tesla")
+        #expect(scan.amount == Decimal(string: "6.90"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 22))
+        #expect(scan.date.map { Calendar.current.component(.minute, from: $0) } == 2)
+        #expect(scan.items.map(\.name) == ["Trip Fare"])
+        #expect(scan.items.map(\.amount) == [Decimal(string: "6.90")!])
+    }
+
+    /// Gmail's Print puts the sender and date on one row, without labels, below the account owner and the subject.
+    /// Text recognition can miss the small "1 message" row.
+    @Test(arguments: [true, false])
+    func gmailPrintoutIsNamedForTheSenderNotTheAccount(withMessageCount: Bool) {
+        let scan = ReceiptReader.parse(lines([
+            "M Gmail|Alex Rivera <alex.rivera@gmail.com>", "Your Tuesday evening trip with Uber", "1 message",
+            "Uber Receipts <noreply@uber.com>|Tue, Dec 22, 2026 at 7:41 PM", "To: alex.rivera@gmail.com",
+            "Total|$23.47", "December 22, 2026", "Thanks for riding, Alex",
+            "Trip fare|$18.20", "Subtotal|$18.20", "Booking Fee|$3.27", "Tip|$2.00",
+            "Payments", "Visa ••••1009|$23.47", "12/22/26 7:40 PM",
+            "UberX|24.52 miles | 38.50 min", "7:12 PM|350 W Lake St, Chicago, IL 60606", "7:50 PM|1060 W Addison St, Chicago, IL 60613",
+        ].filter { withMessageCount || $0 != "1 message" }), now: now)
+        #expect(scan.merchant == "Uber")
+        #expect(scan.amount == Decimal(string: "23.47"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 22))
+        #expect(scan.items.map(\.name) == ["Trip fare", "Booking Fee", "Tip"])
+        #expect(scan.items.map(\.amount) == ["18.20", "3.27", "2.00"].map { Decimal(string: $0)! })
+    }
+
+    /// Apple sends a subscription's receipt days after billing; the "DATE" column, not the sent date, is the purchase.
+    @Test func appleReceiptTakesTheBilledDateOverTheSentDate() {
+        let scan = ReceiptReader.parse(lines([
+            "From: Apple <no_reply@email.apple.com>", "Subject: Your receipt from Apple.", "Date: December 22, 2026 at 3:14:07 AM PST", "To: Alex Rivera <alex.rivera@icloud.com>",
+            "Receipt", "APPLE ACCOUNT|BILLED TO", "alex.rivera@icloud.com|Visa •••• 1009", "DATE|ORDER ID|DOCUMENT NO.", "Dec 20, 2026|MT4X2K9QLP|182736450912",
+            "iCloud+ with 200 GB (Monthly)|$2.99", "Renews Jan 20, 2027", "Subtotal|$2.99", "Tax|$0.25", "TOTAL|$3.24",
+        ]), now: now)
+        #expect(scan.merchant == "Apple")
+        #expect(scan.amount == Decimal(string: "3.24"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
+        #expect(scan.items.map(\.name) == ["iCloud+ with 200 GB (Monthly)"])
+    }
+
+    /// A forwarded receipt names the original sender and date, not the person who forwarded it;
+    /// Square sends for the business, which the subject names.
+    @Test func forwardedSquareReceiptIsNamedForTheBusiness() {
+        let scan = ReceiptReader.parse(lines([
+            "From: Alex Rivera <alex.rivera@icloud.com>", "Subject: Fwd: Receipt from Blue Bottle Coffee",
+            "Date: December 23, 2026 at 9:15:02 AM CST", "To: expenses@example.com",
+            "Begin forwarded message:",
+            "From: Square <receipts@messaging.squareup.com>", "Subject: Receipt from Blue Bottle Coffee",
+            "Date: December 20, 2026 at 8:42:11 AM CST", "To: alex.rivera@icloud.com",
+            "$13.20", "Latte (12 oz)|$5.75", "Croissant|$4.50", "Subtotal|$10.25", "Tax|$0.95", "Tip|$2.00", "Total|$13.20",
+            "Visa 1009|$13.20", "Dec 20 2026 at 8:42 am", "300 Webster St, Oakland, CA 94607",
+        ]), now: now)
+        #expect(scan.merchant == "Blue Bottle Coffee")
+        #expect(scan.amount == Decimal(string: "13.20"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
+        #expect(scan.items.map(\.name) == ["Latte (12 oz)", "Croissant"])
+    }
+
+    /// Outlook prints "Sent:" for the date; the sent date is the purchase, not the flight's "Date:" in the body.
+    @Test func outlookPrintoutUsesTheSenderAndSentDate() {
+        let scan = ReceiptReader.parse(lines([
+            "From: Delta Air Lines <DeltaAirLines@t.delta.com>", "Sent: Monday, December 14, 2026 6:05 PM",
+            "To: Alex Rivera", "Subject: Your Flight Receipt - ALEX RIVERA 14DEC26",
+            "Flight Receipt", "Confirmation #: GH7K2L", "Ticket #: 0062345678901",
+            "Date: Monday, December 21, 2026|DELTA 1234", "DEPART 6:05 PM|DALLAS-FT WORTH", "ARRIVE 10:41 PM|NEW YORK-LGA",
+            "Base Fare|$412.09", "Taxes, Fees & Charges|$56.31", "Total Price|$468.40", "Visa ending in 1009|$468.40",
+        ]), now: now)
+        #expect(scan.merchant == "Delta Air Lines")
+        #expect(scan.amount == Decimal(string: "468.40"))
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 14))
+    }
+
+    /// Mail's Export as PDF, read with text recognition: a small header, wide gaps, and the total stacked over its label.
+    @MainActor @Test func anEmailExportedAsPDFIsReadThroughItsWhitespace() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 1100)).writePDF(to: url) { pdf in
+            pdf.beginPage()
+            for (text, x, y, size) in [
+                ("From: Tesla noreply@tesla.com", 40, 40, 11), ("Subject: Robotaxi Ride Receipt on December 22, 2026", 40, 56, 11),
+                ("Date: Dec 22, 2026 at 12:02:01", 40, 72, 11), ("To: alex.rivera@icloud.com", 40, 88, 11),
+                ("Thanks for the ride, Alex Rivera", 80, 260, 16), ("Trip Summary for December 22, 2026", 80, 300, 12),
+                ("Trip Summary", 100, 620, 14), ("$6.90", 470, 620, 14), ("1.8 mi · 14 min · YPV9869", 100, 642, 12), ("Total", 478, 642, 12),
+                ("Pick up", 120, 690, 11), ("11:46 am", 460, 690, 11), ("2121 McKinney Ave, Dallas, TX 75201", 120, 706, 11),
+                ("Giant Eyeball", 120, 740, 11), ("12:01 pm", 460, 740, 11), ("1601 Main St, Dallas, TX 75201", 120, 756, 11),
+                ("Payment", 80, 810, 18), ("Trip Fare", 80, 845, 12), ("$6.90", 480, 845, 12),
+                ("Payment Method", 80, 870, 12), ("••••7058", 460, 870, 12), ("2026 Tesla, Inc.", 80, 1020, 12),
+            ] as [(String, CGFloat, CGFloat, CGFloat)] {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size)])
+            }
+        }
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+        let receipt = try #require(await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext).first)
+
+        #expect(receipt.merchant == "Tesla")
+        #expect(receipt.amount == Decimal(string: "6.90"))
+        #expect(day(receipt.date) == DateComponents(year: 2026, month: 12, day: 22))
     }
 
     @Test func futureDatesAreNotTheReceiptDate() {
