@@ -146,7 +146,9 @@ struct ReceiptReaderTests {
 
     @MainActor @Test func eachInvoicePDFHasItsOwnNamePayerAndReceipts() throws {
         let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        let taxi = Receipt(merchant: "Yellow Cab", amount: 52), dinner = Receipt(merchant: "French Laundry", amount: 900)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 200)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 100, height: 200)) }
+        let taxi = Receipt(merchant: "Yellow Cab", amount: 52, pages: [photo, photo], items: [LineItem(name: "Tolls", amount: 7)])
+        let dinner = Receipt(merchant: "French Laundry", amount: 900)
         let trip = Invoice(number: "INV-0001", billTo: "Globex", receipts: [taxi])
         let client = Invoice(number: "INV-0002", billTo: "Acme", receipts: [dinner])
         container.mainContext.insert(trip)
@@ -155,9 +157,13 @@ struct ReceiptReaderTests {
 
         let url = try InvoicePDF.write(trip, from: .init(name: "Alex", email: ""), currency: "USD")
         defer { try? FileManager.default.removeItem(at: url) }
-        let text = try #require(PDFDocument(url: url)?.string)
+        let pdf = try #require(PDFDocument(url: url))
+        let text = try #require(pdf.string)
         #expect(url.lastPathComponent == "NYC 12-14 INV-0001.pdf")
-        #expect(["NYC 12/14", "Globex", "Yellow Cab", "$52.00"].allSatisfy(text.contains))
+        #expect(["NYC 12/14", "Globex", "Yellow Cab", "$52.00", "Tolls", "$7.00", "Total due"].allSatisfy(text.contains))
+        // The receipt's images are left out.
+        #expect(pdf.pageCount == 1)
+        #expect(!text.contains("attached"))
         #expect(!text.contains("Acme") && !text.contains("French Laundry"))
 
         // A long emoji name still fits in a file name.
