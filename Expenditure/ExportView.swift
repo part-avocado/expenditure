@@ -1,19 +1,21 @@
 import SwiftData
 import SwiftUI
 
-/// Pick receipts, say who pays, and create the invoice.
+/// Name an invoice, say who pays, and pick the receipts it starts with.
 struct ExportView: View {
+    let onCreate: (Invoice) -> Void
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(filter: #Predicate<Receipt> { $0.invoice == nil }, sort: \Receipt.date)
     private var unclaimed: [Receipt]
     @AppStorage(Prefs.currency) private var currency = Prefs.defaultCurrency
     @AppStorage(Prefs.name) private var name = ""
-    @AppStorage(Prefs.billTo) private var billTo = ""
+    @AppStorage(Prefs.billTo) private var usualBillTo = ""
     @AppStorage("nextInvoiceNumber") private var nextNumber = 1
 
     @State private var selected: Set<PersistentIdentifier> = []
-    @State private var created: Invoice?
+    @State private var invoiceName = ""
+    @State private var billTo = ""
 
     private var chosen: [Receipt] { unclaimed.filter { selected.contains($0.persistentModelID) } }
     private var total: Decimal { chosen.reduce(0) { $0 + $1.amount } }
@@ -22,34 +24,46 @@ struct ExportView: View {
         NavigationStack {
             Form {
                 Section {
+                    LabeledContent("Name") {
+                        TextField("Optional", text: $invoiceName)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("newInvoiceName")
+                    }
                     LabeledContent("From") {
                         TextField("Your name", text: $name)
                             .textContentType(.name)
                             .multilineTextAlignment(.trailing)
                     }
-                    LabeledContent("Bill to") {
+                    // LabeledContent clips a recipient that wraps onto a second line.
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Bill to")
                         TextField("Company or manager", text: $billTo, axis: .vertical)
                             .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("newInvoiceBillTo")
                     }
                 }
-                Section {
-                    ForEach(unclaimed) { receipt in
-                        Button { toggle(receipt) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: selected.contains(receipt.persistentModelID) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3)
-                                    .foregroundStyle(selected.contains(receipt.persistentModelID) ? Color.accentColor : Color.secondary)
-                                ReceiptRow(receipt: receipt, currency: currency)
+                if !unclaimed.isEmpty {
+                    Section {
+                        ForEach(unclaimed) { receipt in
+                            Button { toggle(receipt) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: selected.contains(receipt.persistentModelID) ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(selected.contains(receipt.persistentModelID) ? Color.accentColor : Color.secondary)
+                                    ReceiptRow(receipt: receipt, currency: currency)
+                                }
                             }
+                            .tint(.primary)
                         }
-                        .tint(.primary)
-                        .disabled(receipt.amount == 0)
-                    }
-                } header: {
-                    Text("Receipts")
-                } footer: {
-                    if unclaimed.contains(where: { $0.amount == 0 }) {
-                        Text("Receipts without an amount can't be added.")
+                    } header: {
+                        HStack {
+                            Text("Receipts")
+                            Spacer()
+                            Button(chosen.isEmpty ? "Select All" : "Deselect All") {
+                                selected = chosen.isEmpty ? Set(unclaimed.map(\.persistentModelID)) : []
+                            }
+                            .font(.subheadline)
+                        }
                     }
                 }
             }
@@ -69,16 +83,13 @@ struct ExportView: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .fontWeight(.semibold)
-                .disabled(chosen.isEmpty)
                 .padding(.horizontal)
                 .accessibilityIdentifier("confirmInvoice")
             }
-            .navigationDestination(item: $created) { invoice in
-                InvoiceView(invoice: invoice, onDone: { dismiss() })
-            }
         }
         .onAppear {
-            selected = Set(unclaimed.filter { $0.amount != 0 }.map(\.persistentModelID))
+            selected = Set(unclaimed.map(\.persistentModelID))
+            billTo = usualBillTo
         }
     }
 
@@ -89,9 +100,11 @@ struct ExportView: View {
 
     private func create() {
         let invoice = Invoice(number: String(format: "INV-%04d", nextNumber), billTo: billTo.trimmingCharacters(in: .whitespacesAndNewlines), receipts: chosen)
+        invoice.name = invoiceName.trimmingCharacters(in: .whitespacesAndNewlines)
         context.insert(invoice)
         try? context.save()
         nextNumber += 1
-        created = invoice
+        dismiss()
+        onCreate(invoice)
     }
 }

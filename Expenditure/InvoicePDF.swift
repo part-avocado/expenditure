@@ -5,9 +5,18 @@ enum InvoicePDF {
     struct Sender { var name: String; var email: String }
 
     static func write(_ invoice: Invoice, from sender: Sender, currency: String) throws -> URL {
-        let url = try ShareFiles.url(named: "Invoice \(invoice.number).pdf")
+        let url = try ShareFiles.url(named: fileName(invoice))
         try data(invoice, from: sender, currency: currency).write(to: url, options: .atomic)
         return url
+    }
+
+    /// The number keeps files apart when two invoices share a name.
+    private static func fileName(_ invoice: Invoice) -> String {
+        guard invoice.title != invoice.number else { return "Invoice \(invoice.number).pdf" }
+        var name = invoice.title.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.newlines)).joined(separator: "-")
+        // File names are limited to 255 bytes, and one emoji can take 25.
+        while name.utf8.count > 150 { name.removeLast() }
+        return "\(name) \(invoice.number).pdf"
     }
 
     static func data(_ invoice: Invoice, from sender: Sender, currency: String) -> Data {
@@ -15,7 +24,7 @@ enum InvoicePDF {
         let margin: CGFloat = 54
         let width = page.width - margin * 2
         let format = UIGraphicsPDFRendererFormat()
-        format.documentInfo = [kCGPDFContextTitle as String: "Invoice \(invoice.number)", kCGPDFContextCreator as String: "Expenditure"]
+        format.documentInfo = [kCGPDFContextTitle as String: "Invoice \(invoice.title)", kCGPDFContextCreator as String: "Expenditure"]
         let receipts = invoice.sortedReceipts
 
         return UIGraphicsPDFRenderer(bounds: page, format: format).pdfData { context in
@@ -44,6 +53,7 @@ enum InvoicePDF {
             _ = draw("Reimbursement Invoice", title)
             _ = draw(invoice.number, bodyBold, color: gray, align: .right)
             y += 36
+            if invoice.title != invoice.number { y += draw(invoice.title, UIFont.systemFont(ofSize: 14, weight: .semibold)) + 4 }
             _ = draw(invoice.createdAt.formatted(date: .long, time: .omitted), body, color: gray)
             y += 36
 

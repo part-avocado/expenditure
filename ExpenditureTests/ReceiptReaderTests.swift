@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PDFKit
 import SwiftData
 import Testing
 import UIKit
@@ -109,7 +110,12 @@ struct ReceiptReaderTests {
         }
         let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
 
-        let receipts = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext)
+        let invoice = Invoice(number: "INV-0001", billTo: "", receipts: [])
+        container.mainContext.insert(invoice)
+
+        let receipts = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext, onto: invoice)
+
+        #expect(invoice.receipts == receipts)
 
         #expect(receipts.count == 1)
         #expect(receipts.first?.pages.count == 2)
@@ -136,6 +142,33 @@ struct ReceiptReaderTests {
 
         #expect(receipt.original == photo)
         #expect(receipt.pages.compactMap(UIImage.init(data:)).map(\.size) == [CGSize(width: 1000, height: 2000)])
+    }
+
+    @MainActor @Test func eachInvoicePDFHasItsOwnNamePayerAndReceipts() throws {
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let taxi = Receipt(merchant: "Yellow Cab", amount: 52), dinner = Receipt(merchant: "French Laundry", amount: 900)
+        let trip = Invoice(number: "INV-0001", billTo: "Globex", receipts: [taxi])
+        let client = Invoice(number: "INV-0002", billTo: "Acme", receipts: [dinner])
+        container.mainContext.insert(trip)
+        container.mainContext.insert(client)
+        trip.name = "NYC 12/14"
+
+        let url = try InvoicePDF.write(trip, from: .init(name: "Alex", email: ""), currency: "USD")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let text = try #require(PDFDocument(url: url)?.string)
+        #expect(url.lastPathComponent == "NYC 12-14 INV-0001.pdf")
+        #expect(["NYC 12/14", "Globex", "Yellow Cab", "$52.00"].allSatisfy(text.contains))
+        #expect(!text.contains("Acme") && !text.contains("French Laundry"))
+
+        // A long emoji name still fits in a file name.
+        client.name = String(repeating: "👨‍👩‍👧‍👦", count: 60)
+        let long = try InvoicePDF.write(client, from: .init(name: "", email: ""), currency: "USD")
+        try FileManager.default.removeItem(at: long)
+
+        // Moving a receipt moves its amount.
+        dinner.invoice = trip
+        #expect(trip.total == 952)
+        #expect(client.total == 0)
     }
 
     @Test func otherOrderNumbersAndAmazonPayAreNotAmazon() {

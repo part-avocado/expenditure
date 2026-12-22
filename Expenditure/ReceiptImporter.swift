@@ -9,8 +9,8 @@ nonisolated struct IncomingReceipt: Sendable {
 }
 
 enum ReceiptImporter {
-    /// Cleans up, reads, and saves each receipt, and keeps its original. Returns the new receipts in order.
-    static func importReceipts(_ receipts: [IncomingReceipt], into context: ModelContext) async -> [Receipt] {
+    /// Cleans up, reads, and saves each receipt, onto `invoice` when there is one, and keeps its original. Returns the new receipts in order.
+    static func importReceipts(_ receipts: [IncomingReceipt], into context: ModelContext, onto invoice: Invoice? = nil) async -> [Receipt] {
         var saved: [Receipt] = []
         for incoming in receipts {
             let (images, original) = await Task.detached(priority: .userInitiated) {
@@ -28,6 +28,8 @@ enum ReceiptImporter {
                 items: scan.items
             )
             context.insert(receipt)
+            // The invoice may have been deleted or paid while the receipt was being read.
+            if let invoice, !invoice.isDeleted, invoice.modelContext != nil, invoice.paidAt == nil { receipt.invoice = invoice }
             saved.append(receipt)
         }
         try? context.save()

@@ -5,6 +5,7 @@ struct ReceiptView: View {
     @Bindable var receipt: Receipt
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Invoice.createdAt, order: .reverse) private var invoices: [Invoice]
     @AppStorage(Prefs.currency) private var currency = Prefs.defaultCurrency
     @State private var amountText = ""
     @State private var showingImage = false
@@ -56,12 +57,24 @@ struct ReceiptView: View {
                         .multilineTextAlignment(.trailing)
                 }
             } footer: {
-                if let invoice = receipt.invoice {
-                    Text("On invoice \(invoice.number).")
-                } else if receipt.amount == 0 {
+                if receipt.amount == 0 {
                     Text("Couldn't read the total. Enter the full amount charged.")
                 } else {
                     Text("Read from the receipt. Tap any field to correct it.")
+                }
+            }
+
+            if !invoices.isEmpty {
+                Section {
+                    Picker("Invoice", selection: $receipt.invoice) {
+                        Text("None").tag(Invoice?.none)
+                        // A paid invoice is settled, so receipts can't be moved onto or off it.
+                        ForEach(invoices.filter { $0.paidAt == nil || $0 == receipt.invoice }) { invoice in
+                            Text(invoice.title).tag(Optional(invoice))
+                        }
+                    }
+                    .disabled(receipt.invoice?.paidAt != nil)
+                    .accessibilityIdentifier("invoicePicker")
                 }
             }
 

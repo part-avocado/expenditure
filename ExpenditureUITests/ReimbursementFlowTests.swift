@@ -1,6 +1,6 @@
 import XCTest
 
-/// Imports real receipt images through the on-device reader, then creates an invoice for the full amount.
+/// Imports real receipt images through the on-device reader, then sorts them onto two invoices for different people.
 final class ReimbursementFlowTests: XCTestCase {
     @MainActor func testReceiptsToInvoice() throws {
         let app = XCUIApplication()
@@ -38,19 +38,99 @@ final class ReimbursementFlowTests: XCTestCase {
         snapshot("2b-items")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        // The first invoice takes every receipt except the taxi.
         app.buttons["createInvoice"].tap()
         let confirm = app.buttons["confirmInvoice"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        row("$52.90", in: app).tap()
         snapshot("3-new-invoice")
         confirm.tap()
+        let total = app.staticTexts["invoiceTotal"]
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        XCTAssertEqual(total.label, "Total, $1,239.89")
 
-        XCTAssertTrue(app.buttons["sendInvoice"].waitForExistence(timeout: 10))
+        // Rename it.
+        let name = app.textFields["invoiceName"]
+        name.tap()
+        name.typeText("Client dinner")
+        XCTAssertTrue(app.navigationBars["Client dinner"].waitForExistence(timeout: 5))
         snapshot("4-invoice")
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        XCTAssertTrue(app.staticTexts["INV-0001 · \(Date.now.formatted(.dateTime.month().day()))"].waitForExistence(timeout: 5))
+        // The second invoice starts empty, bills someone else, and takes the taxi afterwards.
+        XCTAssertEqual(app.staticTexts["unclaimedTotal"].label, "$52.90")
+        app.buttons["createInvoice"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        app.buttons["Deselect All"].tap()
+        app.textFields["newInvoiceName"].tap()
+        app.textFields["newInvoiceName"].typeText("Airport trip")
+        let billTo = app.descendants(matching: .any)["newInvoiceBillTo"].firstMatch
+        billTo.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        billTo.typeText(" and Globex")
+        confirm.tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        XCTAssertEqual(total.label, "Total, $0.00")
+        XCTAssertFalse(app.buttons["previewInvoice"].isEnabled)
+        snapshot("5-empty-invoice")
+        row("$52.90", in: app).tap()
+        XCTAssertEqual(total.label, "Total, $52.90")
+
+        app.buttons["previewInvoice"].tap()
+        XCTAssertTrue(app.buttons["sendInvoice"].waitForExistence(timeout: 10))
+        snapshot("6-preview")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // Each invoice keeps its own name, payer, and total.
+        XCTAssertTrue(app.staticTexts["Airport trip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Client dinner"].exists)
+        XCTAssertTrue(app.staticTexts["$1,239.89"].exists)
+        XCTAssertTrue(app.staticTexts["$52.90"].exists)
+        XCTAssertTrue(app.staticTexts["Acme Corp, Accounts Payable"].exists)
+        XCTAssertTrue(app.staticTexts["Acme Corp, Accounts Payable and Globex"].exists)
         XCTAssertFalse(app.staticTexts["unclaimedTotal"].exists)
-        snapshot("5-home-after")
+        snapshot("7-home-after")
+
+        // Moving a receipt changes both invoices.
+        app.staticTexts["Client dinner"].tap()
+        app.staticTexts["Blue Bottle Coffee"].tap()
+        let picker = app.descendants(matching: .any)["invoicePicker"].firstMatch
+        for _ in 0..<3 where !picker.exists || !picker.isHittable { app.swipeUp() }
+        snapshot("8-receipt-invoice")
+        picker.tap()
+        app.buttons["Airport trip"].firstMatch.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        XCTAssertEqual(total.label, "Total, $1,226.69")
+
+        // A paid invoice keeps its receipts.
+        app.buttons["More"].tap()
+        app.buttons["Mark as Paid"].tap()
+        app.staticTexts["The French Laundry"].tap()
+        for _ in 0..<3 where !picker.exists || !picker.isHittable { app.swipeUp() }
+        XCTAssertFalse(picker.isEnabled)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+
+        // Deleting an invoice returns its receipts to the list.
+        app.buttons["More"].tap()
+        app.buttons["Delete Invoice"].firstMatch.tap()
+        let confirmDelete = app.buttons["Delete Invoice"].firstMatch
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("9-delete")
+        confirmDelete.tap()
+        XCTAssertTrue(app.staticTexts["unclaimedTotal"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["unclaimedTotal"].label, "$1,226.69")
+        XCTAssertTrue(app.staticTexts["$66.10"].exists)
+        snapshot("10-home-end")
+    }
+
+    /// The receipt row with this amount, on the frontmost screen when a sheet covers another list.
+    @MainActor private func row(_ amount: String, in app: XCUIApplication) -> XCUIElement {
+        let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", amount))
+        return rows.element(boundBy: max(0, rows.count - 1))
     }
 
     /// Saves a screenshot to $SCREENSHOT_DIR when it is set, for reviewing the UI.

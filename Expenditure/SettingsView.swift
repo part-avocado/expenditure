@@ -18,7 +18,7 @@ struct SettingsView: View {
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
-                    TextField("Bill to", text: $billTo, axis: .vertical)
+                    TextField("Usually bill to", text: $billTo, axis: .vertical)
                     Picker("Currency", selection: $currency) {
                         ForEach(Array(Set(Self.currencies + [currency])).sorted(), id: \.self) { Text($0) }
                     }

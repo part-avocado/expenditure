@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
     @State private var photoItems: [PhotosPickerItem] = []
+    /// The invoice new receipts go onto, when they are added from an invoice.
+    @State private var addingTo: Invoice?
     @State private var reading = false
     @State private var exporting = false
     @State private var showingSettings = false
@@ -27,7 +29,7 @@ struct HomeView: View {
                 if !unclaimed.isEmpty {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("To claim")
+                            Text("Not on an invoice")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Text(total.money(currency))
@@ -63,12 +65,9 @@ struct HomeView: View {
                     ContentUnavailableView("No receipts yet", systemImage: "receipt", description: Text("Add a receipt to get started."))
                 }
             }
-            .overlay {
-                if reading { ProgressView("Reading receipt…").padding().glassEffect(in: .rect(cornerRadius: 16)) }
-            }
             .navigationTitle("Expenditure")
             .navigationDestination(for: Receipt.self) { ReceiptView(receipt: $0) }
-            .navigationDestination(for: Invoice.self) { InvoiceView(invoice: $0) }
+            .navigationDestination(for: Invoice.self) { InvoiceView(invoice: $0, addMenu: addMenu(for: $0)) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showingSettings = true }
@@ -76,28 +75,32 @@ struct HomeView: View {
             }
             .safeAreaInset(edge: .bottom) { actions }
         }
+        .overlay {
+            if reading { ProgressView("Reading receipt…").padding().glassEffect(in: .rect(cornerRadius: 16)) }
+        }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentScanner { images in Task { await save(images.map { IncomingReceipt(pages: [.scan($0)]) }) } }
+            DocumentScanner { images in Task { [invoice = addingTo] in await save(images.map { IncomingReceipt(pages: [.scan($0)]) }, to: invoice) } }
                 .ignoresSafeArea()
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 20, matching: .images, preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            Task {
+            // Loading can be slow, and another add may start meanwhile, so keep this one's invoice.
+            Task { [invoice = addingTo] in
                 var incoming: [IncomingReceipt] = []
                 for item in items {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
                         incoming.append(IncomingReceipt(pages: [.photo(image)], original: data))
                     }
                 }
-                await save(incoming)
+                await save(incoming, to: invoice)
             }
         }
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { await save(ReceiptImporter.receipts(fromFiles: urls)) } }
+            if case .success(let urls) = result { Task { [invoice = addingTo] in await save(ReceiptImporter.receipts(fromFiles: urls), to: invoice) } }
         }
-        .sheet(isPresented: $exporting) { ExportView() }
+        .sheet(isPresented: $exporting) { ExportView { path.append($0) } }
         .sheet(isPresented: $showingSettings) { SettingsView() }
         #if DEBUG
         .task { await seedForTesting() }
@@ -106,41 +109,42 @@ struct HomeView: View {
 
     private var actions: some View {
         HStack(spacing: 12) {
-            Menu {
-                if VNDocumentCameraViewController.isSupported {
-                    Button("Scan", systemImage: "doc.viewfinder") { scanning = true }
-                }
-                Button("Photos", systemImage: "photo.on.rectangle") { pickingPhotos = true }
-                Button("Files", systemImage: "folder") { pickingFiles = true }
+            addMenu(for: nil)
+            Button {
+                exporting = true
             } label: {
-                Label("Add Receipt", systemImage: "plus")
+                Label("New Invoice", systemImage: "folder.badge.plus")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            .accessibilityIdentifier("addReceipt")
-
-            if !unclaimed.isEmpty {
-                Button {
-                    exporting = true
-                } label: {
-                    Label("Invoice", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
-                .accessibilityIdentifier("createInvoice")
-            }
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("createInvoice")
         }
         .controlSize(.large)
         .fontWeight(.semibold)
         .padding(.horizontal)
         .padding(.bottom, 4)
-        .animation(.default, value: unclaimed.isEmpty)
     }
 
-    private func save(_ incoming: [IncomingReceipt]) async {
+    private func addMenu(for invoice: Invoice?) -> some View {
+        Menu {
+            if VNDocumentCameraViewController.isSupported {
+                Button("Scan", systemImage: "doc.viewfinder") { addingTo = invoice; scanning = true }
+            }
+            Button("Photos", systemImage: "photo.on.rectangle") { addingTo = invoice; pickingPhotos = true }
+            Button("Files", systemImage: "folder") { addingTo = invoice; pickingFiles = true }
+        } label: {
+            Label("Add Receipt", systemImage: "plus")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .accessibilityIdentifier("addReceipt")
+    }
+
+    /// Saves each receipt onto `invoice` when there is one.
+    private func save(_ incoming: [IncomingReceipt], to invoice: Invoice? = nil) async {
         guard !incoming.isEmpty else { return }
         reading = true
-        let receipts = await ReceiptImporter.importReceipts(incoming, into: context)
+        let receipts = await ReceiptImporter.importReceipts(incoming, into: context, onto: invoice)
         reading = false
         // One receipt: open it so you can check what was read. Several: they land in the list.
         if receipts.count == 1, let receipt = receipts.first { path.append(receipt) }
@@ -207,15 +211,19 @@ struct InvoiceRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(invoice.billTo.isEmpty ? invoice.number : invoice.billTo).font(.body.weight(.medium)).lineLimit(1)
-                Text("\(invoice.number) · \(invoice.createdAt.formatted(.dateTime.month().day()))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(invoice.title).font(.body.weight(.medium)).lineLimit(1)
+                Group {
+                    if !invoice.billTo.isEmpty { Text(invoice.billTo.replacing("\n", with: ", ")) }
+                    Text("^[\(invoice.receipts.count) receipt](inflect: true)")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(invoice.total.money(currency)).font(.body.monospacedDigit())
-                Text(invoice.paidAt == nil ? "Sent" : "Paid")
+                Text(invoice.paidAt == nil ? "Unpaid" : "Paid")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(invoice.paidAt == nil ? Color.secondary : Color.green)
             }

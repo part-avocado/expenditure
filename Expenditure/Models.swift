@@ -42,9 +42,12 @@ nonisolated struct LineItem: Codable, Hashable, Identifiable, Sendable {
     var amount: Decimal
 }
 
+/// A named group of receipts billed to one person or company.
 @Model
 final class Invoice {
     var number: String = ""
+    /// What you call it. Empty until you rename it.
+    var name: String = ""
     var createdAt: Date = Date.now
     var billTo: String = ""
     var paidAt: Date?
@@ -55,6 +58,12 @@ final class Invoice {
         self.number = number
         self.billTo = billTo
         self.receipts = receipts
+    }
+
+    /// The name, or the number until it has one.
+    var title: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? number : trimmed
     }
 
     var total: Decimal { receipts.reduce(0) { $0 + $1.amount } }
