@@ -5,7 +5,7 @@ enum InvoicePDF {
     struct Sender { var name: String; var email: String }
 
     static func write(_ invoice: Invoice, from sender: Sender, currency: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Invoice \(invoice.number).pdf")
+        let url = try ShareFiles.url(named: "Invoice \(invoice.number).pdf")
         try data(invoice, from: sender, currency: currency).write(to: url, options: .atomic)
         return url
     }

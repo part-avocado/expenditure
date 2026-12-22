@@ -2,18 +2,29 @@ import PDFKit
 import SwiftData
 import UIKit
 
+/// A receipt about to be imported: its pages to clean and read, and the untouched file to keep. A camera scan has no file.
+nonisolated struct IncomingReceipt: Sendable {
+    var pages: [Capture]
+    var original: Data?
+}
+
 enum ReceiptImporter {
-    /// Cleans up, reads, and saves each receipt, given as its pages. Returns the new receipts in order.
-    static func importReceipts(_ receipts: [[Capture]], into context: ModelContext) async -> [Receipt] {
+    /// Cleans up, reads, and saves each receipt, and keeps its original. Returns the new receipts in order.
+    static func importReceipts(_ receipts: [IncomingReceipt], into context: ModelContext) async -> [Receipt] {
         var saved: [Receipt] = []
-        for captures in receipts {
-            let images = await Task.detached(priority: .userInitiated) { captures.map(ReceiptCleaner.clean) }.value
+        for incoming in receipts {
+            let (images, original) = await Task.detached(priority: .userInitiated) {
+                var original = incoming.original
+                if original == nil, case .scan(let image) = incoming.pages.first { original = image.jpegData(compressionQuality: 0.95) }
+                return (incoming.pages.map(ReceiptCleaner.clean), original)
+            }.value
             let scan = await ReceiptReader.read(images)
             let receipt = Receipt(
                 merchant: scan.merchant ?? "",
                 amount: scan.amount ?? 0,
                 date: scan.date ?? .now,
                 pages: images.compactMap { $0.downscaled(maxSide: 2000).jpegData(compressionQuality: 0.7) },
+                original: original,
                 items: scan.items
             )
             context.insert(receipt)
@@ -24,16 +35,17 @@ enum ReceiptImporter {
     }
 
     /// Loads images or PDFs picked from Files. Each file is one receipt; a PDF keeps all its pages.
-    static func receipts(fromFiles urls: [URL]) -> [[Capture]] {
-        urls.map { url -> [Capture] in
+    static func receipts(fromFiles urls: [URL]) -> [IncomingReceipt] {
+        urls.compactMap { url -> IncomingReceipt? in
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            if url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url) {
-                return (0..<document.pageCount).compactMap { document.page(at: $0)?.rendered() }.map(Capture.digital)
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            if url.pathExtension.lowercased() == "pdf", let document = PDFDocument(data: data) {
+                let pages = (0..<document.pageCount).compactMap { document.page(at: $0)?.rendered() }
+                return pages.isEmpty ? nil : IncomingReceipt(pages: pages.map(Capture.digital), original: data)
             }
-            return (try? Data(contentsOf: url)).flatMap(UIImage.init(data:)).map { [.photo($0)] } ?? []
+            return UIImage(data: data).map { IncomingReceipt(pages: [.photo($0)], original: data) }
         }
-        .filter { !$0.isEmpty }
     }
 }
 

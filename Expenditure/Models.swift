@@ -12,17 +12,20 @@ final class Receipt {
     @Attribute(.externalStorage) var imageData: Data?
     /// The pages after the first, when the receipt came from a longer PDF.
     var laterPages: [Data] = []
+    /// The photo, scan, or PDF as it was added, before cropping and cleaning. Nil for receipts added before originals were kept.
+    @Attribute(.externalStorage) var original: Data?
     var createdAt: Date = Date.now
     var invoice: Invoice?
     var items: [LineItem] = []
 
-    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", pages: [Data] = [], items: [LineItem] = []) {
+    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", pages: [Data] = [], original: Data? = nil, items: [LineItem] = []) {
         self.merchant = merchant
         self.amount = amount
         self.date = date
         self.note = note
         self.imageData = pages.first
         self.laterPages = Array(pages.dropFirst())
+        self.original = original
         self.items = items
     }
 

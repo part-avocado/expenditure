@@ -113,9 +113,29 @@ struct ReceiptReaderTests {
 
         #expect(receipts.count == 1)
         #expect(receipts.first?.pages.count == 2)
+        #expect(try receipts.first?.original == Data(contentsOf: url))
         #expect(receipts.first?.merchant == "Corner Shop")
         #expect(receipts.first?.amount == Decimal(string: "46.50"))
         #expect(receipts.first?.items.map(\.name) == ["Paper", "Shipping"])
+    }
+
+    @MainActor @Test func aPhotoKeepsItsFullSizeOriginalBesideTheSmallerCopy() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 1500, height: 3000), format: format).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1500, height: 3000))
+            ("Corner Shop\n\nTotal 9.00" as NSString).draw(at: CGPoint(x: 200, y: 300), withAttributes: [.font: UIFont.systemFont(ofSize: 90)])
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try photo.write(to: url)
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+        let receipt = try #require(await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext).first)
+
+        #expect(receipt.original == photo)
+        #expect(receipt.pages.compactMap(UIImage.init(data:)).map(\.size) == [CGSize(width: 1000, height: 2000)])
     }
 
     @Test func otherOrderNumbersAndAmazonPayAreNotAmazon() {

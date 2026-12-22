@@ -90,6 +90,9 @@ struct ReceiptView: View {
             }
 
             Section {
+                if let original = receipt.original {
+                    ShareLink("Share Original", item: OriginalFile(data: original, name: receipt.displayMerchant), preview: SharePreview("Original receipt"))
+                }
                 Button("Delete Receipt", role: .destructive) {
                     context.delete(receipt)
                     dismiss()

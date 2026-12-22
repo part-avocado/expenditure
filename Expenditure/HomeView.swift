@@ -77,19 +77,21 @@ struct HomeView: View {
             .safeAreaInset(edge: .bottom) { actions }
         }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentScanner { images in Task { await save(images.map { [.scan($0)] }) } }
+            DocumentScanner { images in Task { await save(images.map { IncomingReceipt(pages: [.scan($0)]) }) } }
                 .ignoresSafeArea()
         }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 20, matching: .images)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 20, matching: .images, preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
             Task {
-                var images: [UIImage] = []
+                var incoming: [IncomingReceipt] = []
                 for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        incoming.append(IncomingReceipt(pages: [.photo(image)], original: data))
+                    }
                 }
-                await save(images.map { [.photo($0)] })
+                await save(incoming)
             }
         }
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
@@ -135,11 +137,10 @@ struct HomeView: View {
         .animation(.default, value: unclaimed.isEmpty)
     }
 
-    /// Saves each receipt, given as its pages.
-    private func save(_ captured: [[Capture]]) async {
-        guard !captured.isEmpty else { return }
+    private func save(_ incoming: [IncomingReceipt]) async {
+        guard !incoming.isEmpty else { return }
         reading = true
-        let receipts = await ReceiptImporter.importReceipts(captured, into: context)
+        let receipts = await ReceiptImporter.importReceipts(incoming, into: context)
         reading = false
         // One receipt: open it so you can check what was read. Several: they land in the list.
         if receipts.count == 1, let receipt = receipts.first { path.append(receipt) }

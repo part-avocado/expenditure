@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct ExpenditureApp: App {
+    init() { ShareFiles.removeAll() }
+
     var body: some Scene {
         WindowGroup {
             HomeView()
