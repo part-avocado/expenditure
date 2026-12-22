@@ -1,9 +1,12 @@
 import CoreGraphics
+import CoreTransferable
 import Foundation
+import ImageIO
 import PDFKit
 import SwiftData
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 @testable import Expenditure
 
 struct ReceiptReaderTests {
@@ -175,6 +178,110 @@ struct ReceiptReaderTests {
         dinner.invoice = trip
         #expect(trip.total == 952)
         #expect(client.total == 0)
+    }
+
+    @MainActor @Test(arguments: [UTType.jpeg, .heic, .png, .tiff])
+    func sharingAnOriginalRemovesOnlyItsLocation(type: UTType) async throws {
+        let original = try photo(type, location: [
+            kCGImagePropertyGPSLatitude: 41.8781, kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 87.6298, kCGImagePropertyGPSLongitudeRef: "W",
+            kCGImagePropertyGPSAltitude: 181.5, kCGImagePropertyGPSAltitudeRef: 0,
+            kCGImagePropertyGPSSpeed: 1.5, kCGImagePropertyGPSSpeedRef: "K",
+            kCGImagePropertyGPSImgDirection: 212.25, kCGImagePropertyGPSImgDirectionRef: "T",
+            kCGImagePropertyGPSDateStamp: "2026:12:14", kCGImagePropertyGPSHPositioningError: 4.5,
+        ])
+        // 41 degrees, 52 minutes as EXIF stores them, in either byte order.
+        let coordinates = [Data([0, 0, 0, 41, 0, 0, 0, 1, 0, 0, 0, 52]), Data([41, 0, 0, 0, 1, 0, 0, 0, 52, 0, 0, 0])]
+        try #require(properties(original)[kCGImagePropertyGPSDictionary] != nil)
+        try #require(coordinates.contains { original.range(of: $0) != nil })
+
+        let shared = try await share(original)
+
+        let after = properties(shared)
+        #expect(after[kCGImagePropertyGPSDictionary] == nil)
+        #expect(shared.range(of: Data("GPSL".utf8)) == nil)
+        #expect(!coordinates.contains { shared.range(of: $0) != nil })
+        #expect(after[kCGImagePropertyOrientation] as? Int == 6)
+        let tiff = after[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        #expect(tiff?[kCGImagePropertyTIFFModel] as? String == "iPhone 18 Pro")
+        let exif = after[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:14 08:42:00")
+        #expect(exif?[kCGImagePropertyExifLensModel] as? String == "Main Camera")
+        #expect(try pixels(shared) == pixels(original))
+    }
+
+    /// Photo editors can store coordinates inside an IPTC location, apart from the camera's GPS tags.
+    @MainActor @Test(arguments: [UTType.jpeg, .heic, .png, .tiff])
+    func sharingAnOriginalRemovesCoordinatesInsideAnIPTCLocation(type: UTType) async throws {
+        let xmp = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">
+        <dc:source>Lunch</dc:source><Iptc4xmpExt:LocationCreated><rdf:Bag><rdf:li rdf:parseType="Resource">
+        <exif:GPSLatitude>41,52.686N</exif:GPSLatitude><exif:GPSLongitude>87,37.788W</exif:GPSLongitude>
+        </rdf:li></rdf:Bag></Iptc4xmpExt:LocationCreated></rdf:Description></rdf:RDF></x:xmpmeta>
+        """
+        let source = try #require(CGImageSourceCreateWithData(try photo(.png, location: nil) as CFData, nil))
+        let output = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImageAndMetadata(destination, try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)), CGImageMetadataCreateFromXMPData(Data(xmp.utf8) as CFData), nil)
+        try #require(CGImageDestinationFinalize(destination))
+        let original = output as Data
+        try #require(original.range(of: Data("52.686".utf8)) != nil)
+
+        let shared = try await share(original)
+
+        #expect(shared.range(of: Data("52.686".utf8)) == nil)
+        #expect(shared.range(of: Data("37.788".utf8)) == nil)
+        #expect(shared.range(of: Data("Lunch".utf8)) != nil)
+        #expect(try pixels(shared) == pixels(original))
+    }
+
+    @MainActor @Test func sharingAnOriginalWithoutALocationKeepsItsExactBytes() async throws {
+        let original = try photo(.jpeg, location: nil)
+        #expect(try await share(original) == original)
+    }
+
+    private func photo(_ type: UTType, location: [CFString: Any]?) throws -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400), format: format).image { context in
+            for i in 0..<200 {
+                UIColor(hue: CGFloat(i % 17) / 17, saturation: 0.8, brightness: 0.9, alpha: 1).setFill()
+                context.fill(CGRect(x: i * 37 % 300, y: i * 53 % 400, width: 40, height: 30))
+            }
+        }
+        var metadata: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "iPhone 18 Pro"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:14 08:42:00", kCGImagePropertyExifLensModel: "Main Camera"],
+            kCGImageDestinationLossyCompressionQuality: 0.8,
+        ]
+        metadata[kCGImagePropertyGPSDictionary] = location
+        let output = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(image.cgImage), metadata as CFDictionary)
+        try #require(CGImageDestinationFinalize(destination))
+        return output as Data
+    }
+
+    /// The file another app receives from Share Original.
+    @MainActor private func share(_ original: Data) async throws -> Data {
+        let provider = NSItemProvider()
+        provider.register(OriginalFile(data: original, name: UUID().uuidString))
+        return try await withCheckedThrowingContinuation { done in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
+                done.resume(with: Result { try Data(contentsOf: url ?? { throw error ?? CocoaError(.fileReadUnknown) }()) })
+            }
+        }
+    }
+
+    private func properties(_ data: Data) -> [CFString: Any] {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:]
+    }
+
+    private func pixels(_ data: Data) throws -> Data {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)?.dataProvider?.data) as Data
     }
 
     @Test func otherOrderNumbersAndAmazonPayAreNotAmazon() {
