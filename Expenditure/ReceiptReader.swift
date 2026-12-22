@@ -17,18 +17,23 @@ nonisolated struct TextLine: Sendable {
 }
 
 nonisolated enum ReceiptReader {
-    /// Reads text on the device and pulls out the merchant, the full amount charged, and the date.
-    static func read(_ image: UIImage) async -> ReceiptScan {
-        guard let cgImage = image.cgImage else { return ReceiptScan() }
-        let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        return await Task.detached(priority: .userInitiated) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation)
-            try? handler.perform([request])
-            let lines = (request.results ?? []).compactMap { observation in
-                observation.topCandidates(1).first.map { TextLine(text: $0.string, box: observation.boundingBox) }
+    /// Reads one receipt's pages on the device and pulls out the merchant, the full amount charged, and the date.
+    static func read(_ pages: [UIImage]) async -> ReceiptScan {
+        await Task.detached(priority: .userInitiated) {
+            var lines: [TextLine] = []
+            for (index, page) in pages.enumerated() {
+                guard let cgImage = page.cgImage else { continue }
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = false
+                let handler = VNImageRequestHandler(cgImage: cgImage, orientation: CGImagePropertyOrientation(page.imageOrientation))
+                try? handler.perform([request])
+                // Stack each page below the one before it, so the pages read as one long receipt.
+                lines += (request.results ?? []).compactMap { observation in
+                    observation.topCandidates(1).first.map {
+                        TextLine(text: $0.string, box: observation.boundingBox.offsetBy(dx: 0, dy: -CGFloat(index)))
+                    }
+                }
             }
             return parse(lines)
         }.value
@@ -100,6 +105,10 @@ nonisolated enum ReceiptReader {
 
     /// Each row above the totals that has a name and a price, such as "Latte 5.75".
     static func items(in rows: [String]) -> [LineItem] {
+        if isAmazon(rows) {
+            let items = amazonItems(in: rows)
+            if !items.isEmpty { return items }
+        }
         let end = rows.firstIndex { itemsEnd.firstMatch(in: $0, range: NSRange(location: 0, length: ($0 as NSString).length)) != nil } ?? rows.count
         return rows[..<end].compactMap { row in
             guard let price = amounts(in: row).last, !notItem.contains(where: row.lowercased().contains) else { return nil }
@@ -108,6 +117,45 @@ nonisolated enum ReceiptReader {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "$€£¥:-*@").union(.whitespaces))
             guard name.filter(\.isLetter).count >= 2 else { return nil }
             return LineItem(name: fixingCase(name), amount: price)
+        }
+    }
+
+    private static let amazonPrice = #"[$€£¥]\s?\d[\d.,]*[.,]\d{2}\b|\b\d[\d.,]*[.,]\d{2}\s?€"#
+    /// Rows that can sit right above an item's name.
+    private static let notAmazonName = #"(?i)^\W*(items? ordered|order (placed|total|summary|#)|amazon\.|shipped|delivered|arriving|not yet|your package|package was|return|condition|(sold|supplied) by|shipping|(item\(s\) |items )?sub ?total|total|grand total|estimated tax|price$)"#
+
+    /// Amazon prints totals above, below, or beside the items, but each item's name sits right above its "Sold by" row.
+    /// The price is on the name's row, or on its own row soon after the seller.
+    private static func amazonItems(in rows: [String]) -> [LineItem] {
+        func isSeller(_ row: String) -> Bool { row.range(of: #"(?i)^\W*sold by\b"#, options: .regularExpression) != nil }
+        return rows.indices.filter { isSeller(rows[$0]) }.compactMap { seller in
+            // Collect a wrapped name upward, until the row that starts the item: "2 of: Desk Lamp $19.99".
+            var name = "", price: Decimal?, quantity = 1
+            for row in rows[..<seller].suffix(4).reversed() {
+                let prefix = row.range(of: #"^\s*\d+ of:?\s"#, options: .regularExpression)
+                guard prefix != nil || row.range(of: notAmazonName, options: .regularExpression) == nil else { break }
+                var text = row
+                if let found = row.range(of: amazonPrice, options: .regularExpression) {
+                    price = amounts(in: String(row[found])).last
+                    text.removeSubrange(found)
+                }
+                if let prefix {
+                    quantity = Int(row[prefix].filter(\.isNumber)) ?? 1
+                    text.removeSubrange(prefix)
+                }
+                text = text.trimmingCharacters(in: .whitespaces)
+                guard text.contains(where: \.isLetter) else { price = nil; break }  // The previous item's price.
+                name = name.isEmpty ? text : "\(text) \(name)"
+                if prefix != nil || price != nil { break }
+            }
+            if price == nil {
+                price = rows[(seller + 1)...].prefix(4).prefix { !isSeller($0) }.lazy
+                    .compactMap { row in row.range(of: "^\\s*(\(amazonPrice))", options: .regularExpression).flatMap { amounts(in: String(row[$0])).last } }
+                    .first
+            }
+            guard !name.isEmpty, let price else { return nil }
+            // The printed price is for one, so several are multiplied to match the subtotal.
+            return LineItem(name: fixingCase(name) + (quantity > 1 ? " x\(quantity)" : ""), amount: price * Decimal(quantity))
         }
     }
 
@@ -140,7 +188,16 @@ nonisolated enum ReceiptReader {
 
     private static let notMerchant = ["receipt", "welcome", "thank", "invoice", "order", "www", "http", "tel", "phone", "store #", "date"]
 
+    /// Amazon's order pages often show its name only beside the order number, or not at all,
+    /// so its order number format, such as "113-4829105-7730216" or "D01-…" for digital orders, identifies it.
+    private static let amazonOrder = try! NSRegularExpression(pattern: #"\bamazon\.[a-z.]+ order\b|\b(\d{3}|D\d{2})-\d{7}-\d{7}\b"#, options: .caseInsensitive)
+
+    private static func isAmazon(_ rows: [String]) -> Bool {
+        rows.contains { amazonOrder.firstMatch(in: $0, range: NSRange(location: 0, length: ($0 as NSString).length)) != nil }
+    }
+
     static func merchant(in rows: [String]) -> String? {
+        if isAmazon(rows) { return "Amazon" }
         for row in rows.prefix(6) {
             let trimmed = row.trimmingCharacters(in: .whitespacesAndNewlines)
             let letters = trimmed.filter(\.isLetter).count

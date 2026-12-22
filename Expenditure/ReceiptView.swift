@@ -22,10 +22,15 @@ struct ReceiptView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Receipt image")
+                    .fullScreenCover(isPresented: $showingImage) { ImageViewer(images: receipt.pages.compactMap(UIImage.init(data:))) }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                } footer: {
+                    if !receipt.laterPages.isEmpty {
+                        Text("Page 1 of \(receipt.pages.count). Tap to see them all.")
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                .fullScreenCover(isPresented: $showingImage) { ImageViewer(image: image) }
             }
 
             Section {
@@ -123,24 +128,31 @@ private extension Locale {
 }
 
 struct ImageViewer: View {
-    let image: UIImage
+    let images: [UIImage]
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
 
     var body: some View {
         NavigationStack {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(zoom)
-                .gesture(MagnifyGesture().onChanged { zoom = max(1, $0.magnification) }.onEnded { _ in withAnimation { zoom = 1 } })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done", systemImage: "xmark") { dismiss() }
-                    }
+            // Swipe between pages. The page dots only show when there is more than one.
+            TabView {
+                ForEach(images, id: \.self) { image in
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(zoom)
+                        .gesture(MagnifyGesture().onChanged { zoom = max(1, $0.magnification) }.onEnded { _ in withAnimation { zoom = 1 } })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            }
+            .tabViewStyle(.page)
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .background(.black)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", systemImage: "xmark") { dismiss() }
+                }
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 import UIKit
 
-/// Renders a reimbursement invoice: a summary page of line items, then one page per receipt image.
+/// Renders a reimbursement invoice: a summary page of line items, then every page of each receipt.
 enum InvoicePDF {
     struct Sender { var name: String; var email: String }
 
@@ -113,14 +113,17 @@ enum InvoicePDF {
 
             // Receipt images
             for (index, receipt) in receipts.enumerated() {
-                guard let data = receipt.imageData, let image = UIImage(data: data) else { continue }
-                context.beginPage()
-                y = margin
-                _ = draw("Receipt \(index + 1) of \(receipts.count) · \(receipt.displayMerchant) · \(receipt.amount.money(currency))", bodyBold, color: gray)
-                let area = CGRect(x: margin, y: margin + 28, width: width, height: page.height - margin * 2 - 28)
-                let scale = min(area.width / image.size.width, area.height / image.size.height, 1.5)
-                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-                image.draw(in: CGRect(x: area.midX - size.width / 2, y: area.minY, width: size.width, height: size.height))
+                let images = receipt.pages.compactMap(UIImage.init(data:))
+                for (pageIndex, image) in images.enumerated() {
+                    context.beginPage()
+                    y = margin
+                    let pageLabel = images.count > 1 ? " · Page \(pageIndex + 1) of \(images.count)" : ""
+                    _ = draw("Receipt \(index + 1) of \(receipts.count) · \(receipt.displayMerchant) · \(receipt.amount.money(currency))\(pageLabel)", bodyBold, color: gray)
+                    let area = CGRect(x: margin, y: margin + 28, width: width, height: page.height - margin * 2 - 28)
+                    let scale = min(area.width / image.size.width, area.height / image.size.height, 1.5)
+                    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                    image.draw(in: CGRect(x: area.midX - size.width / 2, y: area.minY, width: size.width, height: size.height))
+                }
             }
         }
     }

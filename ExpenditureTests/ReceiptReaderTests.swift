@@ -1,6 +1,8 @@
 import CoreGraphics
 import Foundation
+import SwiftData
 import Testing
+import UIKit
 @testable import Expenditure
 
 struct ReceiptReaderTests {
@@ -59,6 +61,66 @@ struct ReceiptReaderTests {
         let scan = ReceiptReader.parse(lines(["Yellow CaB CoMPany", "Fare|38.40", "ToLLs|6.50", "iPhone CoFFee case|12.00", "McLaren model|9.00", "Amount Paid|65.90"]), now: now)
         #expect(scan.merchant == "Yellow CaB Company")
         #expect(scan.items.map(\.name) == ["Fare", "Tolls", "iPhone Coffee case", "McLaren model"])
+    }
+
+    @Test(arguments: [
+        ["Final Details for Order #113-4829105-7730216", "Print this page for your records.", "Grand Total:|$86.37"],
+        ["Your Orders", "Amazon.com order number:", "Grand Total:|$86.37"],
+        ["Digital Order Summary", "Alex Rivera", "Order # D01-5550147-9034412", "Grand Total:|$86.37"],
+    ])
+    func amazonOrdersAreNamedAmazon(rows: [String]) {
+        let scan = ReceiptReader.parse(lines(rows), now: now)
+        #expect(scan.merchant == "Amazon")
+        #expect(scan.amount == Decimal(string: "86.37"))
+    }
+
+    @Test func amazonItemsAreReadBelowTheOrderTotal() {
+        let scan = ReceiptReader.parse(lines([
+            "Final Details for Order #113-4829105-7730216", "Order Total: $106.35", "Shipped on December 4, 2026", "Items Ordered|Price",
+            "1 of: SD Card Reader, 0.50 m Cable,|$54.99", "Space Gray", "Sold by: Example Seller LLC", "Condition: New",
+            "2 of: Wireless Mouse|$21.74", "Sold by: Example Seller LLC", "Shipping Address:", "Alex Rivera",
+            "Item(s) Subtotal:|$98.47", "Estimated tax:|$7.88", "Grand Total:|$106.35", "Visa ending in 1009: December 4, 2026:|$106.35",
+        ]), now: now)
+        #expect(scan.items.map(\.name) == ["SD Card Reader, 0.50 m Cable, Space Gray", "Wireless Mouse x2"])
+        #expect(scan.items.map(\.amount) == ["54.99", "43.48"].map { Decimal(string: $0)! })
+        #expect(scan.amount == Decimal(string: "106.35"))
+    }
+
+    @Test func amazonItemsWithThePriceBelowTheSeller() {
+        let scan = ReceiptReader.parse(lines([
+            "Order Summary", "Order placed November 18, 2026|Order # 112-5550147-9034412",
+            "Alex Rivera|Item(s) Subtotal: $1,241.50", "Chicago, IL 60601|Grand Total: $1,340.82", "Delivered November 20", "Your package was left near the front door.",
+            "Printer Paper,", "500 Sheets", "Sold by: Example Seller LLC", "Return or replace items: Eligible through January 31, 2027", "$41.50",
+            "Standing Desk", "Sold by: Another Seller", "$1,200.00",
+        ]), now: now)
+        #expect(scan.items.map(\.name) == ["Printer Paper, 500 Sheets", "Standing Desk"])
+        #expect(scan.items.map(\.amount) == ["41.50", "1200.00"].map { Decimal(string: $0)! })
+    }
+
+    @MainActor @Test func aPDFIsOneReceiptReadAcrossItsPages() async throws {
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { pdf in
+            for text in ["Corner Shop\n\nPaper 41.50", "Shipping 5.00\n\nGrand Total 46.50"] {
+                pdf.beginPage()
+                (text as NSString).draw(in: bounds.insetBy(dx: 54, dy: 54), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+            }
+        }
+        let container = try ModelContainer(for: Receipt.self, Invoice.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+        let receipts = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: [url]), into: container.mainContext)
+
+        #expect(receipts.count == 1)
+        #expect(receipts.first?.pages.count == 2)
+        #expect(receipts.first?.merchant == "Corner Shop")
+        #expect(receipts.first?.amount == Decimal(string: "46.50"))
+        #expect(receipts.first?.items.map(\.name) == ["Paper", "Shipping"])
+    }
+
+    @Test func otherOrderNumbersAndAmazonPayAreNotAmazon() {
+        let scan = ReceiptReader.parse(lines(["Corner Shop", "Order 113-482-7730216", "Tel 312-555-0147", "Paid with Amazon Pay", "Total|9.00"]), now: now)
+        #expect(scan.merchant == "Corner Shop")
     }
 
     @Test func amountsIgnoreDatesAndQuantities() {

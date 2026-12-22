@@ -8,19 +8,26 @@ final class Receipt {
     var amount: Decimal = 0
     var date: Date = Date.now
     var note: String = ""
+    /// The first page, or the only one.
     @Attribute(.externalStorage) var imageData: Data?
+    /// The pages after the first, when the receipt came from a longer PDF.
+    var laterPages: [Data] = []
     var createdAt: Date = Date.now
     var invoice: Invoice?
     var items: [LineItem] = []
 
-    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", imageData: Data? = nil, items: [LineItem] = []) {
+    init(merchant: String = "", amount: Decimal = 0, date: Date = .now, note: String = "", pages: [Data] = [], items: [LineItem] = []) {
         self.merchant = merchant
         self.amount = amount
         self.date = date
         self.note = note
-        self.imageData = imageData
+        self.imageData = pages.first
+        self.laterPages = Array(pages.dropFirst())
         self.items = items
     }
+
+    /// Every page image, in order.
+    var pages: [Data] { [imageData].compactMap { $0 } + laterPages }
 
     var displayMerchant: String { merchant.isEmpty ? "Receipt" : merchant }
 }

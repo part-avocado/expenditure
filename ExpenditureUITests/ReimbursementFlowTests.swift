@@ -13,6 +13,14 @@ final class ReimbursementFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["$1,292.79"].waitForExistence(timeout: 30))
         snapshot("1-home")
 
+        // A plain tap offers every way to add a receipt.
+        app.buttons["addReceipt"].tap()
+        XCTAssertTrue(app.buttons["Photos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Files"].exists)
+        snapshot("1b-add-menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertTrue(app.buttons["Photos"].waitForNonExistence(timeout: 5))
+
         app.staticTexts["Blue Bottle Coffee"].tap()
         XCTAssertEqual(app.textFields["amountField"].value as? String, "13.20")
         snapshot("2-receipt")

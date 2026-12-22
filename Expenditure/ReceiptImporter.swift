@@ -3,17 +3,17 @@ import SwiftData
 import UIKit
 
 enum ReceiptImporter {
-    /// Cleans up each image, reads it, and saves it as a receipt. Returns the new receipts in order.
-    static func importImages(_ captures: [Capture], into context: ModelContext) async -> [Receipt] {
+    /// Cleans up, reads, and saves each receipt, given as its pages. Returns the new receipts in order.
+    static func importReceipts(_ receipts: [[Capture]], into context: ModelContext) async -> [Receipt] {
         var saved: [Receipt] = []
-        for capture in captures {
-            let image = await Task.detached(priority: .userInitiated) { ReceiptCleaner.clean(capture) }.value
-            let scan = await ReceiptReader.read(image)
+        for captures in receipts {
+            let images = await Task.detached(priority: .userInitiated) { captures.map(ReceiptCleaner.clean) }.value
+            let scan = await ReceiptReader.read(images)
             let receipt = Receipt(
                 merchant: scan.merchant ?? "",
                 amount: scan.amount ?? 0,
                 date: scan.date ?? .now,
-                imageData: image.downscaled(maxSide: 2000).jpegData(compressionQuality: 0.7),
+                pages: images.compactMap { $0.downscaled(maxSide: 2000).jpegData(compressionQuality: 0.7) },
                 items: scan.items
             )
             context.insert(receipt)
@@ -23,9 +23,9 @@ enum ReceiptImporter {
         return saved
     }
 
-    /// Loads images or PDFs picked from Files. A PDF becomes one receipt per page.
-    static func captures(fromFiles urls: [URL]) -> [Capture] {
-        urls.flatMap { url -> [Capture] in
+    /// Loads images or PDFs picked from Files. Each file is one receipt; a PDF keeps all its pages.
+    static func receipts(fromFiles urls: [URL]) -> [[Capture]] {
+        urls.map { url -> [Capture] in
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             if url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url) {
@@ -33,6 +33,7 @@ enum ReceiptImporter {
             }
             return (try? Data(contentsOf: url)).flatMap(UIImage.init(data:)).map { [.photo($0)] } ?? []
         }
+        .filter { !$0.isEmpty }
     }
 }
 

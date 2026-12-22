@@ -77,7 +77,7 @@ struct HomeView: View {
             .safeAreaInset(edge: .bottom) { actions }
         }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentScanner { images in Task { await save(images.map(Capture.scan)) } }
+            DocumentScanner { images in Task { await save(images.map { [.scan($0)] }) } }
                 .ignoresSafeArea()
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 20, matching: .images)
@@ -89,11 +89,11 @@ struct HomeView: View {
                 for item in items {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
                 }
-                await save(images.map(Capture.photo))
+                await save(images.map { [.photo($0)] })
             }
         }
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { await save(ReceiptImporter.captures(fromFiles: urls)) } }
+            if case .success(let urls) = result { Task { await save(ReceiptImporter.receipts(fromFiles: urls)) } }
         }
         .sheet(isPresented: $exporting) { ExportView() }
         .sheet(isPresented: $showingSettings) { SettingsView() }
@@ -113,8 +113,6 @@ struct HomeView: View {
             } label: {
                 Label("Add Receipt", systemImage: "plus")
                     .frame(maxWidth: .infinity)
-            } primaryAction: {
-                if VNDocumentCameraViewController.isSupported { scanning = true } else { pickingPhotos = true }
             }
             .buttonStyle(.glassProminent)
             .accessibilityIdentifier("addReceipt")
@@ -137,10 +135,11 @@ struct HomeView: View {
         .animation(.default, value: unclaimed.isEmpty)
     }
 
-    private func save(_ captures: [Capture]) async {
-        guard !captures.isEmpty else { return }
+    /// Saves each receipt, given as its pages.
+    private func save(_ captured: [[Capture]]) async {
+        guard !captured.isEmpty else { return }
         reading = true
-        let receipts = await ReceiptImporter.importImages(captures, into: context)
+        let receipts = await ReceiptImporter.importReceipts(captured, into: context)
         reading = false
         // One receipt: open it so you can check what was read. Several: they land in the list.
         if receipts.count == 1, let receipt = receipts.first { path.append(receipt) }
@@ -154,7 +153,7 @@ struct HomeView: View {
               let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
         let urls = names.sorted().map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
         reading = true
-        _ = await ReceiptImporter.importImages(ReceiptImporter.captures(fromFiles: urls), into: context)
+        _ = await ReceiptImporter.importReceipts(ReceiptImporter.receipts(fromFiles: urls), into: context)
         reading = false
     }
     #endif
