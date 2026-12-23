@@ -94,7 +94,9 @@ enum InvoicePDF {
                 // Keep a receipt and its items on one page. Only a receipt longer than a page splits.
                 // Tax, tip, fees, and discounts follow the items, as on the receipt.
                 let items = (receipt.items + receipt.charges).filter { !$0.name.isEmpty }
-                breakPageIfFull(needing: 24 + CGFloat(items.count) * 14)
+                // An item's add-ons are lines of its name.
+                func itemSpace(_ item: LineItem) -> CGFloat { CGFloat(item.name.components(separatedBy: "\n").count) * 14 }
+                breakPageIfFull(needing: items.reduce(24) { $0 + itemSpace($1) })
                 let description = receipt.note.isEmpty ? receipt.displayMerchant : "\(receipt.displayMerchant) · \(receipt.note)"
                 let height = max(
                     draw(description, body, x: merchantX, width: merchantW),
@@ -105,7 +107,7 @@ enum InvoicePDF {
                 // Items sit under the receipt in gray, priced inside the description column,
                 // so only the receipt amounts line up in the column that adds to the total.
                 for item in items {
-                    breakPageIfFull(needing: 14)
+                    breakPageIfFull(needing: itemSpace(item))
                     let itemHeight = max(
                         draw(item.name, small, color: gray, x: itemX, width: merchantW - 12 - itemPriceW - 8),
                         draw(item.amount.money(currency), small, color: gray, x: merchantX + merchantW - itemPriceW, width: itemPriceW, align: .right)

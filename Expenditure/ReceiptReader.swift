@@ -143,7 +143,16 @@ nonisolated enum ReceiptReader {
             lines.compactMap { line in price(at: line.priceRow).map { LineItem(name: fixingCase(line.name), amount: $0) } }
         }
         guard let total = reading.totalRow.flatMap(price(at:)) else { return nil }
-        let items = lines(reading.items)
+        let items = lines(reading.items.map { line in
+            let addOns = addOns(below: line.priceRow - 1, in: rows)
+            var name = line.name
+            // The model may have put the add-ons in the name already, on the same line.
+            if let first = addOns.first {
+                let inName = #"(?s)\s*\+\s*\#(NSRegularExpression.escapedPattern(for: String(first.dropFirst(2)))).*$"#
+                name = name.replacingOccurrences(of: inName, with: "", options: [.regularExpression, .caseInsensitive])
+            }
+            return .init(name: ([name] + addOns).joined(separator: addOnLine), priceRow: line.priceRow)
+        })
         let charges = lines(reading.charges).map { line in
             // A discount printed without a minus still lowers the total.
             line.amount > 0 && matches(discountWord, line.name) ? LineItem(name: line.name, amount: -line.amount) : line
@@ -276,7 +285,7 @@ nonisolated enum ReceiptReader {
             }
         }
         var items: [LineItem] = [], charges: [(row: String, line: LineItem)] = []
-        for row in joined where !isTotal(row) && !matches(#"\bsub[ -]?total\b"#, row) {
+        for (index, row) in joined.enumerated() where !isTotal(row) && !matches(#"\bsub[ -]?total\b"#, row) {
             guard var line = item(row) else { continue }
             let named = line.amount < 0 || matches(chargeWord, row)
             if named || (summary && !matches(#"\b(saved|savings)\b"#, row)) {
@@ -290,6 +299,7 @@ nonisolated enum ReceiptReader {
                 if line.amount > 0, matches(discountWord, row) { line.amount = -line.amount }
                 charges.append((row, line))
             } else if !isSummary(row) {
+                line.name = ([line.name] + addOns(below: index, in: joined)).joined(separator: addOnLine)
                 items.append(line)
             }
         }
@@ -299,6 +309,17 @@ nonisolated enum ReceiptReader {
             charges.removeAll { matches(#"\btax(es)?\b"#, $0.row) && !matches(taxTotal, $0.row) }
         }
         return (items, charges.map(\.line))
+    }
+
+    /// Starts an add-on's line in its item's name, indented past the quantity as on a receipt.
+    private static let addOnLine = "\n    "
+
+    /// The add-ons without a price printed right under an item, such as "+ Onion", which its name lists on lines of their own.
+    /// One with a price is an item of its own.
+    private static func addOns(below row: Int, in rows: [String]) -> [String] {
+        guard rows.indices.contains(row) else { return [] }
+        return rows[(row + 1)...].prefix { matches(#"^\s*\+\s*[a-z]"#, $0) && price(in: $0) == nil }
+            .map { "+ " + fixingCase($0.trimmingCharacters(in: CharacterSet(charactersIn: "+").union(.whitespaces))) }
     }
 
     /// Codes stores print beside a price for sales tax, food stamps, or FSA and HSA eligibility,

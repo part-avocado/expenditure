@@ -30,7 +30,8 @@ final class ReimbursementFlowTests: XCTestCase {
         let latte = app.textFields.matching(NSPredicate(format: "value == 'Latte'")).firstMatch
         XCTAssertTrue(latte.waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == 'Croissant'")).firstMatch.exists)
-        latte.tap()
+        // Like a finger, a tap at a point past the text puts the cursor at its end; `tap()` puts it at the start of a multi-line field.
+        latte.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         latte.typeText(" (oat)")
         XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == 'Latte (oat)'")).firstMatch.exists)
         app.buttons["Done"].firstMatch.tap()

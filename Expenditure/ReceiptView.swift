@@ -139,8 +139,9 @@ struct ReceiptView: View {
     /// Editable rows of names and prices, such as the items or the charges.
     private func lines(_ lines: Binding<[LineItem]>, placeholder: String, keyboard: UIKeyboardType, priceID: String) -> some View {
         ForEach(lines) { $line in
-            HStack {
-                TextField(placeholder, text: $line.name)
+            HStack(alignment: .firstTextBaseline) {
+                // Grows to show an item's add-ons, each on its own line.
+                TextField(placeholder, text: $line.name, axis: .vertical)
                     .focused($focus, equals: .itemName(line.id))
                 ItemAmountField(amount: $line.amount, isFocused: focus == .itemAmount(line.id))
                     .focused($focus, equals: .itemAmount(line.id))

@@ -142,7 +142,7 @@ struct ReceiptReaderTests {
     /// In-N-Out prints the guest number above its name, and its subtotal is named for where the order was placed.
     /// One item costs as much as the subtotal; two at the same price are still two items.
     @Test(arguments: [
-        (["2 Dbl-Dbl|11.40", "+ Onion", "2 Fry|4.50", "2 Med Soft Drink|4.50", "COUNTER-Eat In|20.40", "TAX 8.25%|1.68", "Amount Due|$22.08"], ["2 Dbl-Dbl", "2 Fry", "2 Med Soft Drink"]),
+        (["2 Dbl-Dbl|11.40", "+ Onion", "2 Fry|4.50", "2 Med Soft Drink|4.50", "COUNTER-Eat In|20.40", "TAX 8.25%|1.68", "Amount Due|$22.08"], ["2 Dbl-Dbl\n    + Onion", "2 Fry", "2 Med Soft Drink"]),
         (["1 Dbl-Dbl|5.70", "COUNTER-Eat In|5.70", "TAX 8.25%|0.47", "Amount Due|$6.17"], ["1 Dbl-Dbl"]),
         (["1 Fry|2.25", "1 Med Soft Drink|2.25", "TAX 8.25%|0.37", "Amount Due|$4.87"], ["1 Fry", "1 Med Soft Drink"]),
     ])
@@ -151,6 +151,22 @@ struct ReceiptReaderTests {
         #expect(scan.merchant == "In-N-Out Burger")
         #expect(scan.items.map(\.name) == items)
         #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
+    }
+
+    /// Add-ons without a price go on their own indented lines under the item above them, whether the rules or the model read it; one with a price is its own item.
+    @Test(arguments: [nil, "Burger", "Burger + Onion"])
+    func addOnsWithoutAPriceAreLinesUnderTheirItem(nameFromTheModel: String?) {
+        let rows = ["Corner Cafe", "Burger|5.00", "+ Onion", "+Pickles", "+ Cheese|0.50", "Fries|2.00", "Tax|0.50", "Total|8.00"]
+        let reading = nameFromTheModel.map { name in
+            ReceiptReading(
+                merchant: nil, date: nil,
+                items: [.init(name: name, priceRow: 2), .init(name: "+ Cheese", priceRow: 5), .init(name: "Fries", priceRow: 6)],
+                charges: [.init(name: "Tax", priceRow: 7)], totalRow: 8
+            )
+        }
+        let scan = ReceiptReader.parse(lines(rows), reading: reading, now: now)
+        #expect(scan.items.map(\.name) == ["Burger\n    + Onion\n    + Pickles", "+ Cheese", "Fries"])
+        #expect(scan.items.map(\.amount) == ["5.00", "0.50", "2.00"].map { Decimal(string: $0)! })
     }
 
     /// A receipt that curls away from the camera: its rows rise to the right at the top and level out toward the bottom,
