@@ -55,16 +55,38 @@ nonisolated enum ReceiptReader {
                 request.usesLanguageCorrection = false
                 let handler = VNImageRequestHandler(cgImage: cgImage, orientation: CGImagePropertyOrientation(page.imageOrientation))
                 try? handler.perform([request])
+                let found = request.results ?? []
+                let rise = rise(of: found)
                 // Stack each page below the one before it, so the pages read as one long receipt.
-                lines += (request.results ?? []).compactMap { observation in
+                lines += found.compactMap { observation in
                     observation.topCandidates(1).first.map {
-                        TextLine(text: $0.string, box: observation.boundingBox.offsetBy(dx: 0, dy: -CGFloat(index)))
+                        let box = observation.boundingBox
+                        return TextLine(text: $0.string, box: box.offsetBy(dx: 0, dy: -rise(box.midY) * (box.midX - 0.5) - CGFloat(index)))
                     }
                 }
             }
             return lines
         }.value
         return parse(lines, reading: await reading(of: rows(from: lines)))
+    }
+
+    /// How steeply a page's rows rise to the right at each height. A tilted or curled receipt would otherwise put a price
+    /// level with the name above or below its own. The rise changes down a curled page, so this fits a line through
+    /// the slopes of its text. Wide text shows its slope best and counts most; narrow text, such as a price, is left out.
+    private static func rise(of found: [VNRecognizedTextObservation]) -> (CGFloat) -> CGFloat {
+        let slopes = found.compactMap { text -> (y: CGFloat, slope: CGFloat, weight: CGFloat)? in
+            let width = text.topRight.x - text.topLeft.x
+            let slope = (text.topRight.y - text.topLeft.y + text.bottomRight.y - text.bottomLeft.y) / 2 / width
+            // Text printed sideways or upside down says nothing about the rows.
+            return width > 0.2 && abs(slope) < 0.2 ? (text.boundingBox.midY, slope, width * width) : nil
+        }
+        let weight = slopes.reduce(0) { $0 + $1.weight }
+        guard weight > 0 else { return { _ in 0 } }
+        let y = slopes.reduce(0) { $0 + $1.y * $1.weight } / weight
+        let slope = slopes.reduce(0) { $0 + $1.slope * $1.weight } / weight
+        let spread = slopes.reduce(0) { $0 + ($1.y - y) * ($1.y - y) * $1.weight }
+        let change = spread > 0 ? slopes.reduce(0) { $0 + ($1.y - y) * ($1.slope - slope) * $1.weight } / spread : 0
+        return { slope + change * ($0 - y) }
     }
 
     /// Asks the on-device model what is on the receipt. Nil when the iPhone doesn't have the model,
@@ -96,7 +118,7 @@ nonisolated enum ReceiptReader {
         let (items, charges) = items(in: body, email: email != nil)
         var scan = ReceiptScan(merchant: sender ?? merchant(in: body), amount: total(in: body, email: email != nil), date: date, items: items, charges: charges)
         guard let reading else { return scan }
-        if let name = reading.merchant, isPrinted(name, in: rows), let name = merchantName(name) { scan.merchant = name }
+        if let name = reading.merchant, isPrinted(name, in: rows), !matches(pickupNumber, name), let name = merchantName(name) { scan.merchant = name }
         if let text = reading.date, text.split(separator: " ").allSatisfy({ isPrinted(String($0), in: rows) }), let date = self.date(in: [text], now: now) { scan.date = date }
         // A subtotal also equals its items, so a larger labeled total means the model stopped short of the full amount.
         if let numbers = numbers(from: reading, in: rows), numbers.amount >= charged(in: body, email: email != nil)?.amount ?? 0 {
@@ -227,9 +249,13 @@ nonisolated enum ReceiptReader {
         var end = first
         // A total printed above its label is not an item.
         if end < rows.count, isTotal(rows[end]), let label = amount(forTotalAt: end, in: rows, email: email), label.row < end { end = label.row }
-        let above = lines(in: rows[..<end])
+        var above = lines(in: rows[..<end])
         let charged = charged(in: rows, email: email)?.label ?? rows.count
         let summary = first < charged ? lines(in: rows[first..<charged], summary: true).charges : []
+        // A subtotal can go by another name, such as In-N-Out's "COUNTER-Eat In 20.40". It repeats the sum of the rows above it,
+        // and only without it do the rest add up to the total, unlike a second item at the same price.
+        let rest = (above.items.dropLast() + above.charges).reduce(Decimal(0)) { $0 + $1.amount }
+        if above.items.last?.amount == rest, summary.reduce(rest, { $0 + $1.amount }) == total(in: rows, email: email) { above.items.removeLast() }
         guard above.items.isEmpty && above.charges.isEmpty, email, first < rows.count else { return (above.items, above.charges + summary) }
         // Below the total, skip the subtotal and total rows; the items and charges cannot add up to more than the total.
         let below = lines(in: rows[(first + 1)...])
@@ -498,6 +524,8 @@ nonisolated enum ReceiptReader {
 
     /// Rows at the top that describe the store rather than name it: its street, city, staff, or register.
     private static let storeDetails = #"(?i)^\W*\d+\s.*\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|hwy|highway|pkwy|parkway|ct|court|pl|place|plaza|ste|suite)\b|\b[a-z]{2},?\s+\d{5}(-\d{4})?\b|^\W*(manager|mgr|cashier|server|host|register|terminal|guest)\b|\b(st|op|te|tr|tc)\s?#"#
+    /// The number called when an order is ready, which can be printed above the store's name: "YOUR GUEST NUMBER IS".
+    private static let pickupNumber = #"\b(guest|order|ticket|table|check|customer|pick-?up) (number|no\b|#)"#
     /// "Welcome to Lou Malnati's" or "Thank you for shopping at Kroger".
     private static let welcome = #"(?i)^\W*(?:welcome to|thanks? (?:you )?for (?:shopping|visiting|dining|eating|choosing)(?: at| with)?)\s+(.+?)[\s!.]*$"#
 
@@ -512,6 +540,7 @@ nonisolated enum ReceiptReader {
         (#"\bdollar tree\b"#, "Dollar Tree"), (#"\bstarbucks\b"#, "Starbucks"), (#"\bmc ?donald'?s\b"#, "McDonald's"),
         (#"\bchick-?fil-?a\b"#, "Chick-fil-A"), (#"\bchipotle\b"#, "Chipotle"), (#"\bdunkin\b"#, "Dunkin'"),
         (#"\b7-?eleven\b"#, "7-Eleven"), (#"\bikea\b"#, "IKEA"), (#"\boffice ?depot\b"#, "Office Depot"),
+        (#"\bin-?n-?out\b"#, "In-N-Out Burger"),
     ]
     /// Slogans that name the store when its logo doesn't read as text, wherever they are printed.
     private static let slogans: [(pattern: String, name: String)] = [
@@ -537,7 +566,7 @@ nonisolated enum ReceiptReader {
         for row in header {
             let trimmed = row.trimmingCharacters(in: .whitespacesAndNewlines)
             let letters = trimmed.filter(\.isLetter).count
-            guard letters >= 3, letters * 2 >= trimmed.count, !matches(storeDetails, trimmed) else { continue }
+            guard letters >= 3, letters * 2 >= trimmed.count, !matches(storeDetails, trimmed), !matches(pickupNumber, trimmed) else { continue }
             guard !notMerchant.contains(where: trimmed.lowercased().contains) else { continue }
             if let name = merchantName(trimmed) { return name }
         }

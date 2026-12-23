@@ -139,6 +139,51 @@ struct ReceiptReaderTests {
         #expect(scan.merchant == merchant)
     }
 
+    /// In-N-Out prints the guest number above its name, and its subtotal is named for where the order was placed.
+    /// One item costs as much as the subtotal; two at the same price are still two items.
+    @Test(arguments: [
+        (["2 Dbl-Dbl|11.40", "+ Onion", "2 Fry|4.50", "2 Med Soft Drink|4.50", "COUNTER-Eat In|20.40", "TAX 8.25%|1.68", "Amount Due|$22.08"], ["2 Dbl-Dbl", "2 Fry", "2 Med Soft Drink"]),
+        (["1 Dbl-Dbl|5.70", "COUNTER-Eat In|5.70", "TAX 8.25%|0.47", "Amount Due|$6.17"], ["1 Dbl-Dbl"]),
+        (["1 Fry|2.25", "1 Med Soft Drink|2.25", "TAX 8.25%|0.37", "Amount Due|$4.87"], ["1 Fry", "1 Med Soft Drink"]),
+    ])
+    func inNOutIsNamedBelowTheGuestNumberAndItsSubtotalIsNotAnItem(rows: [String], items: [String]) {
+        let scan = ReceiptReader.parse(lines(["YOUR GUEST NUMBER IS", "86", "IN-N-OUT BURGER LANCASTER TX", "275 1 2089 1075"] + rows), now: now)
+        #expect(scan.merchant == "In-N-Out Burger")
+        #expect(scan.items.map(\.name) == items)
+        #expect((scan.items + scan.charges).reduce(0) { $0 + $1.amount } == scan.amount)
+    }
+
+    /// A receipt that curls away from the camera: its rows rise to the right at the top and level out toward the bottom,
+    /// so the first prices sit nearly level with the names above their own.
+    @MainActor @Test func pricesOnACurledReceiptStayWithTheirItems() async {
+        let rows = [
+            ("CORNER BURGER RESTAURANT", ""), ("1200 North Main Street", ""), ("Double Burger", "11.40"), ("Large Fries", "4.50"),
+            ("Medium Soft Drink", "4.25"), ("Vanilla Shake", "3.10"), ("Subtotal", "23.25"), ("Sales Tax", "1.92"), ("Amount Due", "25.17"),
+            ("Thank you for your visit today", ""), ("Questions? Call 800-555-0147", ""),
+        ]
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let page = UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 1000), format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1000, height: 1000))
+            let font: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedSystemFont(ofSize: 36, weight: .regular)]
+            for (index, row) in rows.enumerated() {
+                context.cgContext.saveGState()
+                context.cgContext.translateBy(x: 60, y: 120 + CGFloat(index) * 62)
+                context.cgContext.rotate(by: -0.06 * (1 - CGFloat(index) / 10))
+                (row.0 as NSString).draw(at: .zero, withAttributes: font)
+                (row.1 as NSString).draw(at: CGPoint(x: 760, y: 0), withAttributes: font)
+                context.cgContext.restoreGState()
+            }
+        }
+
+        let scan = await ReceiptReader.read([page])
+
+        #expect(scan.items.map(\.name) == ["Double Burger", "Large Fries", "Medium Soft Drink", "Vanilla Shake"])
+        #expect(scan.items.map(\.amount) == ["11.40", "4.50", "4.25", "3.10"].map { Decimal(string: $0)! })
+        #expect(scan.amount == Decimal(string: "25.17"))
+    }
+
     @Test func aTaxNoteWithoutAnAmountDoesNotEndTheItems() {
         let scan = ReceiptReader.parse(lines(["Pret A Manger", "Flat White|3.45", "Tax included in prices", "Thank you", "Croissant|2.10", "Total|5.55"]), now: now)
         #expect(scan.items.map(\.name) == ["Flat White", "Croissant"])
