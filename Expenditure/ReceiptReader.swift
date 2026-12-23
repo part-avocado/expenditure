@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import UIKit
 import Vision
 
@@ -12,6 +13,30 @@ nonisolated struct ReceiptScan: Equatable, Sendable {
     var charges: [LineItem] = []
 }
 
+/// What the on-device model finds on a receipt. It says where each amount is printed, and Swift reads the number there,
+/// so the model can't make one up.
+@Generable
+nonisolated struct ReceiptReading: Sendable {
+    @Guide(description: "The business that was paid, as printed, without its store number or address")
+    var merchant: String?
+    @Guide(description: "The date and time of the purchase, copied exactly as printed")
+    var date: String?
+    @Guide(description: "Everything bought", .maximumCount(60))
+    var items: [Line]
+    @Guide(description: "Tax, tip, fees, and discounts added to or taken off the items", .maximumCount(12))
+    var charges: [Line]
+    @Guide(description: "The number of the row that prints the final amount charged, after tax and tip")
+    var totalRow: Int?
+
+    @Generable
+    nonisolated struct Line: Sendable {
+        @Guide(description: "The name as printed, without product codes or prices")
+        var name: String
+        @Guide(description: "The number of the row that prints its price")
+        var priceRow: Int
+    }
+}
+
 /// A line of text and where it sits on the receipt, in Vision's normalized coordinates (origin bottom-left).
 nonisolated struct TextLine: Sendable {
     var text: String
@@ -21,7 +46,7 @@ nonisolated struct TextLine: Sendable {
 nonisolated enum ReceiptReader {
     /// Reads one receipt's pages on the device and pulls out the merchant, the full amount charged, and the date.
     static func read(_ pages: [UIImage]) async -> ReceiptScan {
-        await Task.detached(priority: .userInitiated) {
+        let lines = await Task.detached(priority: .userInitiated) {
             var lines: [TextLine] = []
             for (index, page) in pages.enumerated() {
                 guard let cgImage = page.cgImage else { continue }
@@ -37,11 +62,28 @@ nonisolated enum ReceiptReader {
                     }
                 }
             }
-            return parse(lines)
+            return lines
         }.value
+        return parse(lines, reading: await reading(of: rows(from: lines)))
     }
 
-    static func parse(_ lines: [TextLine], now: Date = .now) -> ReceiptScan {
+    /// Asks the on-device model what is on the receipt. Nil when the iPhone doesn't have the model,
+    /// or when it fails, such as on a receipt too long for it.
+    private static func reading(of rows: [String]) async -> ReceiptReading? {
+        guard !rows.isEmpty, SystemLanguageModel.default.isAvailable else { return nil }
+        let session = LanguageModelSession(instructions: """
+            You read receipts. You get the text of one receipt, or of an email with a receipt, as numbered rows.
+            Copy names and dates exactly as printed, and leave out anything that isn't there.
+            Subtotals, payments, cash, and change are neither items nor charges. Neither is tax already included in the prices.
+            In an email, the merchant is the business that was paid, not the person who forwarded it or the payment service that sent it.
+            The date is when the purchase was made, not a delivery, travel, renewal, or due date.
+            """)
+        let numbered = rows.enumerated().map { "\($0.offset + 1): \($0.element)" }.joined(separator: "\n")
+        return try? await session.respond(to: numbered, generating: ReceiptReading.self, options: GenerationOptions(samplingMode: .greedy)).content
+    }
+
+    /// Reads the receipt from its text by rule, then prefers each part of the model's `reading` that the text bears out.
+    static func parse(_ lines: [TextLine], reading: ReceiptReading? = nil, now: Date = .now) -> ReceiptScan {
         let rows = rows(from: lines)
         // An email's header names the sender and when it was sent; the receipt is the body below it.
         let email = email(in: rows)
@@ -52,7 +94,39 @@ nonisolated enum ReceiptReader {
         let purchased = email == nil ? nil : purchaseDate(in: body, now: now)
         let date = if let purchased, let sent, Calendar.current.startOfDay(for: purchased) < Calendar.current.startOfDay(for: sent) { purchased } else { sent ?? purchased ?? date(in: body, now: now) }
         let (items, charges) = items(in: body, email: email != nil)
-        return ReceiptScan(merchant: sender ?? merchant(in: body), amount: total(in: body, email: email != nil), date: date, items: items, charges: charges)
+        var scan = ReceiptScan(merchant: sender ?? merchant(in: body), amount: total(in: body, email: email != nil), date: date, items: items, charges: charges)
+        guard let reading else { return scan }
+        if let name = reading.merchant, isPrinted(name, in: rows), let name = merchantName(name) { scan.merchant = name }
+        if let text = reading.date, text.split(separator: " ").allSatisfy({ isPrinted(String($0), in: rows) }), let date = self.date(in: [text], now: now) { scan.date = date }
+        // A subtotal also equals its items, so a larger labeled total means the model stopped short of the full amount.
+        if let numbers = numbers(from: reading, in: rows), numbers.amount >= charged(in: body, email: email != nil)?.amount ?? 0 {
+            (scan.amount, scan.items, scan.charges) = numbers
+        }
+        return scan
+    }
+
+    // MARK: Model
+
+    /// Whether the receipt has this text, ignoring case, accents, spaces, and punctuation: "Walmart" is in "WAL-MART #5612".
+    private static func isPrinted(_ text: String, in rows: [String]) -> Bool {
+        func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber } }
+        let text = plain(text)
+        return text.isEmpty || plain(rows.joined()).contains(text)
+    }
+
+    /// The amounts printed on the rows the model chose. Nil unless the items and charges add up to the total.
+    private static func numbers(from reading: ReceiptReading, in rows: [String]) -> (amount: Decimal, items: [LineItem], charges: [LineItem])? {
+        func price(at row: Int) -> Decimal? { rows.indices.contains(row - 1) ? self.price(in: rows[row - 1])?.amount : nil }
+        func lines(_ lines: [ReceiptReading.Line]) -> [LineItem] {
+            lines.compactMap { line in price(at: line.priceRow).map { LineItem(name: fixingCase(line.name), amount: $0) } }
+        }
+        guard let total = reading.totalRow.flatMap(price(at:)) else { return nil }
+        let items = lines(reading.items)
+        let charges = lines(reading.charges).map { line in
+            // A discount printed without a minus still lowers the total.
+            line.amount > 0 && matches(discountWord, line.name) ? LineItem(name: line.name, amount: -line.amount) : line
+        }
+        return (items + charges).reduce(0) { $0 + $1.amount } == total ? (total, items, charges) : nil
     }
 
     /// Joins pieces of text that sit on the same line, top to bottom, left to right.
@@ -209,15 +283,22 @@ nonisolated enum ReceiptReader {
     /// The words of a weight or deal printed under an item, such as "2.36 lb @ 1 lb /0.58" or "3 AT 1 FOR 0.98".
     private static let unitWords = #"(?i)\b(lbs?|kgs?|oz|ea|each|at|for|qty)\b"#
 
-    private static func item(_ row: String) -> LineItem? {
+    /// The last amount on a row, and where it is.
+    private static func price(in row: String) -> (amount: Decimal, range: NSRange)? {
         let ns = row as NSString
         guard let match = amountPattern.matches(in: row, range: NSRange(location: 0, length: ns.length)).last,
-              let price = amounts(in: ns.substring(with: match.range)).first,
-              !notItem.contains(where: row.lowercased().contains) else { return nil }
-        var before = ns.substring(to: match.range.location)
-        var after = ns.substring(from: NSMaxRange(match.range))
+              let price = amounts(in: ns.substring(with: match.range)).first else { return nil }
         // A discount prints a minus beside its price: "-2.00", "$-2.00", or Walmart's "1.00-X".
-        let discount = after.hasPrefix("-") || before.range(of: #"(?:^|\s)(?:-[$€£¥]?|[$€£¥]-)$"#, options: .regularExpression) != nil
+        let discount = ns.substring(from: NSMaxRange(match.range)).hasPrefix("-")
+            || ns.substring(to: match.range.location).range(of: #"(?:^|\s)(?:-[$€£¥]?|[$€£¥]-)$"#, options: .regularExpression) != nil
+        return (discount ? -price : price, match.range)
+    }
+
+    private static func item(_ row: String) -> LineItem? {
+        let ns = row as NSString
+        guard let price = price(in: row), !notItem.contains(where: row.lowercased().contains) else { return nil }
+        var before = ns.substring(to: price.range.location)
+        var after = ns.substring(from: NSMaxRange(price.range))
         // Flags after the price are never part of the name.
         after = after.replacingOccurrences(of: #"^-?(?:\s*(?:\#(flagCode)\b|\*+))*"#, with: "", options: .regularExpression)
         // Stores that print a product code, as Walmart, Target, and Costco do, print a flag before the price, and Costco one before the code.
@@ -234,7 +315,7 @@ nonisolated enum ReceiptReader {
             .trimmingCharacters(in: CharacterSet(charactersIn: "$€£¥:-*@").union(.whitespaces))
         // A weight or deal row under an item has no name of its own.
         guard name.replacingOccurrences(of: unitWords, with: "", options: .regularExpression).filter(\.isLetter).count >= 2 else { return nil }
-        return LineItem(name: fixingCase(name), amount: discount ? -price : price)
+        return LineItem(name: fixingCase(name), amount: price.amount)
     }
 
     private static let amazonPrice = #"[$€£¥]\s?\d[\d.,]*[.,]\d{2}\b|\b\d[\d.,]*[.,]\d{2}\s?€"#

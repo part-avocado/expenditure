@@ -540,6 +540,40 @@ struct ReceiptReaderTests {
         #expect(day(receipt.date) == DateComponents(year: 2026, month: 12, day: 22))
     }
 
+    /// Labels the rules don't know, in another language, read through the rows the model points at.
+    @Test func theModelSaysWhereTheNumbersAre() {
+        let rows = ["Kassenbon", "Bäckerei Schmidt", "Brot|4,20", "Kaffee|3,10", "Rabatt|-1,00", "Pfand|0,25", "Zu zahlen|6,55", "Bar|20,00", "Zurück|13,45", "20.12.2026 14:32"]
+        let reading = ReceiptReading(
+            merchant: "Bäckerei Schmidt", date: "20.12.2026 14:32",
+            items: [.init(name: "Brot", priceRow: 3), .init(name: "Kaffee", priceRow: 4)],
+            charges: [.init(name: "Rabatt", priceRow: 5), .init(name: "Pfand", priceRow: 6)], totalRow: 7
+        )
+        let scan = ReceiptReader.parse(lines(rows), reading: reading, now: now)
+        #expect(scan.merchant == "Bäckerei Schmidt")
+        #expect(scan.amount == Decimal(string: "6.55"))
+        #expect(scan.items.map(\.name) == ["Brot", "Kaffee"])
+        #expect(scan.charges.map(\.amount) == ["-1.00", "0.25"].map { Decimal(string: $0)! })
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
+        #expect(scan.date.map { Calendar.current.dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 14, minute: 32))
+    }
+
+    /// Each reading is wrong in one way: a price that doesn't add up, a row that doesn't exist, the subtotal as the total, no total.
+    @Test(arguments: [([3, 5], [6], 7), ([3, 4], [99], 7), ([3, 4], [], 5), ([3, 4], [6], nil)] as [([Int], [Int], Int?)])
+    func numbersTheModelGetsWrongComeFromTheRules(items: [Int], charges: [Int], total: Int?) {
+        let rows = ["Corner Cafe", "12/20/2026", "Latte|5.75", "Croissant|4.50", "Subtotal|10.25", "Tax|0.95", "Total|11.20"]
+        let reading = ReceiptReading(
+            merchant: "Starbucks", date: "12/19/2026",
+            items: items.map { .init(name: "Wrong", priceRow: $0) }, charges: charges.map { .init(name: "Wrong", priceRow: $0) }, totalRow: total
+        )
+        let scan = ReceiptReader.parse(lines(rows), reading: reading, now: now)
+        #expect(scan.amount == Decimal(string: "11.20"))
+        #expect(scan.items.map(\.name) == ["Latte", "Croissant"])
+        #expect(scan.charges.map(\.name) == ["Tax"])
+        // Neither the merchant nor the date is printed on the receipt.
+        #expect(scan.merchant == "Corner Cafe")
+        #expect(day(scan.date) == DateComponents(year: 2026, month: 12, day: 20))
+    }
+
     @Test func futureDatesAreNotTheReceiptDate() {
         let scan = ReceiptReader.parse(lines(["Hotel", "Checkout 03/02/2027", "Stay 12/18/2026"]), now: now)
         #expect(scan.date.map { Calendar.current.component(.month, from: $0) } == 12)
